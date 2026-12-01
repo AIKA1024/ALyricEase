@@ -83,6 +83,18 @@ internal static class PersonalHomeRefreshProbe
         await Drain();
         if (changes != 0 || navChanges != 0 || !ReferenceEquals(selected, main.SelectedNav))
             throw new InvalidOperationException("Profile update rebuilt playlists or changed navigation selection.");
+
+        window.Width = 390;
+        await Drain();
+        var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "PageScroller");
+        scroller.ScrollToEnd();
+        await Drain();
+        var rows = window.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.Classes.Contains("home-playlist-row") && b.IsEffectivelyVisible).ToArray();
+        if (rows.Length >= home.CollectedPlaylists.Count ||
+            !rows.Any(b => ReferenceEquals(b.DataContext, home.CollectedPlaylists.Last())))
+            throw new InvalidOperationException("Scrolling must realize the last playlist without building the whole list.");
+        Console.WriteLine($"[home-refresh] 滚动到底实化 {rows.Length} 行，末项可见");
         Console.WriteLine("[home-refresh] PASS: stable controls and incremental metadata/insert/remove/reorder");
     }
 }

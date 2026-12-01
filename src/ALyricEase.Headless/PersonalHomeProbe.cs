@@ -76,7 +76,7 @@ internal static class PersonalHomeProbe
         library.QqPlaylists.Add(Item(12, "写给夜晚的温柔旋律", MusicSource.QQ, 27, 2));
         library.NetEaseCollectedPlaylists.Add(Item(13, "粤语经典老歌【好听到发疯，一次爱够】", MusicSource.NetEase, 80));
         library.QqPlaylists.Add(Item(13, "TV动画《薇薇-萤石眼之歌-》原声带vivy", MusicSource.QQ, 60));
-        await Task.Delay(50);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         Check(home.TastePlaylists.Count == 2 && home.CreatedPlaylists.Count == 4 && home.CollectedPlaylists.Count == 2,
             "同 ID 跨平台歌单均保留，并按喜欢、创建、收藏分组");
 
@@ -97,14 +97,19 @@ internal static class PersonalHomeProbe
         await Task.Delay(60);
         Capture(window, root, "dual-dark");
         Application.Current.RequestedThemeVariant = ThemeVariant.Light;
-        var images = window.GetVisualDescendants().OfType<Image>().ToList();
-        Check(images.Count(image => ManagedCoverImage.GetDecodeSize(image) == 144) == 2
-              && images.Count(image => ManagedCoverImage.GetDecodeSize(image) == 360) == 6,
-            "taste 小卡解码 144、常规卡 360（解码尺寸由样式供给）");
+        var cards = window.GetVisualDescendants().OfType<Button>();
+        int CoversAtSize(string cardClass, int size) => cards.Where(b => b.Classes.Contains(cardClass))
+            .SelectMany(b => b.GetVisualDescendants().OfType<Image>())
+            .Count(image => ManagedCoverImage.GetDecodeSize(image) == size);
+        Check(CoversAtSize("taste-card", 150) == 2 && CoversAtSize("playlist-card", 300) == 6,
+            "喜欢小卡解码 150、常规卡 300");
         // —— 创建/收藏区大图/列表切换 ——
         Check(!home.CreatedIsListMode && !home.CollectedIsListMode, "桌面默认大图显示");
         CheckPlaylistCardLayout(window);
         home.CollectedIsListMode = true;
+        await Task.Delay(40);
+        var pageScroller = view.FindControl<ScrollViewer>("PageScroller")!;
+        pageScroller.ScrollToEnd();
         await Task.Delay(40);
         Check(window.GetVisualDescendants().OfType<Button>()
                   .Count(button => button.Classes.Contains("home-playlist-row")) == 2,
@@ -132,9 +137,9 @@ internal static class PersonalHomeProbe
             var scroller = view.FindControl<ScrollViewer>("PageScroller")!;
             Check(scroller.Extent.Width <= scroller.Viewport.Width + 1, $"{width}px 无横向溢出");
             if (width == 390)
-                Check(window.GetVisualDescendants().OfType<Image>()
-                          .Where(image => image.IsEffectivelyVisible)
-                          .All(image => ManagedCoverImage.GetDecodeSize(image) != 360),
+                Check(cards.Where(b => b.Classes.Contains("home-playlist-row") && b.IsEffectivelyVisible)
+                          .All(b => b.GetVisualDescendants().OfType<Image>()
+                              .Any(image => ManagedCoverImage.GetDecodeSize(image) == 100)),
                     "窄屏可见列表全部使用小图解码");
             Capture(window, root, "dual-" + width);
         }
@@ -171,7 +176,8 @@ internal static class PersonalHomeProbe
             window.MouseUp(point, MouseButton.Left);
             await Task.Delay(60);
             Check(home.SourceIndex == index, $"点击平台筛选 {index} 生效");
-            Check(Math.Abs(filterScroller.Offset.Y - 180) < 1, $"点击平台筛选 {index} 保持滚动位置");
+            Check(Math.Abs(filterScroller.Offset.Y - 180) < 1,
+                $"点击平台筛选 {index} 保持滚动位置 (offset={filterScroller.Offset.Y}, max={filterScroller.Extent.Height - filterScroller.Viewport.Height})");
         }
         filter.SelectedIndex = 0;
         ((ListBoxItem)filter.Items[0]!).Focus();
@@ -253,7 +259,10 @@ internal static class PersonalHomeProbe
     {
         var buttons = window.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
         var rows = buttons.Where(button => button.Classes.Contains("home-playlist-row")).ToArray();
-        Check(rows.Length == expectedRows, $"{window.Width}px 显示 {expectedRows} 个列表条目");
+        var rowCount = window.GetVisualDescendants().OfType<ItemsControl>()
+            .Where(list => list.Classes.Contains("playlist-rows") && list.IsEffectivelyVisible)
+            .Sum(list => list.ItemCount);
+        Check(rowCount == expectedRows, $"{window.Width}px 列表包含 {expectedRows} 个条目");
         Check(buttons.Count(button => button.Classes.Contains("playlist-card")) == 6 - expectedRows,
             $"{window.Width}px 大图与列表显示互斥");
         Check(buttons.Count(button => button.Classes.Contains("playlist-mode-switch")) == (narrow ? 0 : 2),

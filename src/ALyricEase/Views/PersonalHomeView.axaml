@@ -227,6 +227,11 @@
     <!-- 用样式控制实际布局，小屏强制列表时不改写用户保存的显示偏好。 -->
     <Style Selector="Border.playlist-content ItemsControl.playlist-rows">
       <Setter Property="IsVisible" Value="False" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </Setter>
     </Style>
     <Style Selector="Border.playlist-content.list-mode ItemsControl.playlist-rows">
       <Setter Property="IsVisible" Value="True" />

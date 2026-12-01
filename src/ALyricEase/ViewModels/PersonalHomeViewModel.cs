@@ -84,8 +84,11 @@ public sealed partial class PersonalHomeViewModel : NavigationDetailViewModelBas
 
     partial void OnSourceIndexChanged(int value)
     {
+        // 筛选会移除虚拟列表的滚动锚点，布局结束后保留筛选按钮所在的位置。
+        var offset = PageScrollOffset;
         OnPropertyChanged(nameof(ShowSourceBadges));
         RebuildPlaylists();
+        RestorePageScrollState(offset);
     }
     partial void OnIsRefreshingChanged(bool value) => OnPropertyChanged(nameof(IsEmpty));
     partial void OnErrorMessageChanged(string? value)

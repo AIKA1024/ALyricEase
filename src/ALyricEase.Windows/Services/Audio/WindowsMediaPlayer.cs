@@ -25,7 +25,9 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
 
   private readonly DispatcherService _dispatcher;
   private readonly ILogger<WindowsMediaPlayer> _logger;
-  private readonly MediaPlayer _mp;
+  private MediaPlayer? _mp;
+  private int _volume = 100;
+  private bool _disposed;
   private MediaSource? _mediaSource;
   private string _sourceHost = "";  // 仅用于失败日志,见 StoreSourceLabel
   private string _sourceFile = "";
@@ -52,14 +54,34 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
   {
     _dispatcher = dispatcher;
     _logger = logger ?? NullLogger<WindowsMediaPlayer>.Instance;
-    _mp = new MediaPlayer { AutoPlay = false, AudioCategory = MediaPlayerAudioCategory.Media };
-    // 关掉 CommandManager 自动 SMTC 集成:SMTC 会话由 SmtcService 手动驱动。
-    // 不关的话每个 MediaPlayer 实例都会抢同一个系统会话 —— 交叉淡化下新旧两实例并存,
-    // 旧实例淡完 Stop 会把会话打成 Closed,第三方歌词软件(读 SMTC)以为媒体关闭直接退出;
-    // 切歌瞬间旧实例还会把过期的元数据/进度推回去,与新歌互踩。
-    _mp.CommandManager.IsEnabled = false;
-    _mp.MediaFailed += OnMediaFailed;
-    _mp.MediaEnded += (_, _) => _dispatcher.Post(() => RaiseState(PlaybackState.Idle));
+  }
+
+  // 浏览首页、恢复音量和读取进度都不需要启动 Media Foundation。
+  // 第一次播放或显式选择输出设备时才创建，后者仍由系统立即验证设备。
+  private MediaPlayer GetOrCreatePlayer()
+  {
+    ObjectDisposedException.ThrowIf(_disposed, this);
+    if (_mp is not null) return _mp;
+    var player = new MediaPlayer();
+    try
+    {
+      player.AutoPlay = false;
+      player.AudioCategory = MediaPlayerAudioCategory.Media;
+      player.Volume = _volume / 100.0;
+      // 关掉 CommandManager 自动 SMTC 集成:SMTC 会话由 SmtcService 手动驱动。
+      // 不关的话每个 MediaPlayer 实例都会抢同一个系统会话 —— 交叉淡化下新旧两实例并存,
+      // 旧实例淡完 Stop 会把会话打成 Closed,第三方歌词软件(读 SMTC)以为媒体关闭直接退出;
+      // 切歌瞬间旧实例还会把过期的元数据/进度推回去,与新歌互踩。
+      player.CommandManager.IsEnabled = false;
+      player.MediaFailed += OnMediaFailed;
+      player.MediaEnded += (_, _) => _dispatcher.Post(() => RaiseState(PlaybackState.Idle));
+      return _mp = player;
+    }
+    catch
+    {
+      player.Dispose();
+      throw;
+    }
   }
 
   public PlaybackState State => _state;
@@ -70,7 +92,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
     {
       try
       {
-        return (long)_mp.PlaybackSession.Position.TotalMilliseconds;
+        return (long)(_mp?.PlaybackSession.Position.TotalMilliseconds ?? 0);
       }
       catch
       {
@@ -81,7 +103,8 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
     {
       try
       {
-        _mp.PlaybackSession.Position = TimeSpan.FromMilliseconds(Math.Max(0, value));
+        if (_mp is { } player)
+          player.PlaybackSession.Position = TimeSpan.FromMilliseconds(Math.Max(0, value));
       }
       catch
       {
@@ -96,7 +119,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
     {
       try
       {
-        var d = _mp.PlaybackSession.NaturalDuration;
+        var d = _mp?.PlaybackSession.NaturalDuration ?? TimeSpan.Zero;
         return d > TimeSpan.Zero ? (long)d.TotalMilliseconds : 0; // 0 = 未知
       }
       catch
@@ -108,8 +131,12 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
 
   public int Volume
   {
-    get => (int)Math.Round(_mp.Volume * 100.0);
-    set => _mp.Volume = Math.Clamp(value, 0, 100) / 100.0; // MediaPlayer.Volume 是 0..1 的 double
+    get => _mp is { } player ? (int)Math.Round(player.Volume * 100.0) : _volume;
+    set
+    {
+      _volume = Math.Clamp(value, 0, 100);
+      if (_mp is { } player) player.Volume = _volume / 100.0;
+    }
   }
 
   // ---- 音频输出设备 ----
@@ -178,7 +205,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
       if (string.IsNullOrEmpty(deviceId))
       {
         // null = 回到系统默认设备
-        _mp.AudioDevice = null;
+        if (_mp is { } player) player.AudioDevice = null;
         _outputDevice = null;
         _outputDeviceId = null;
         Interlocked.Increment(ref _analysisRouteVersion);
@@ -186,7 +213,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
       }
 
       if (!_deviceCache.TryGetValue(deviceId, out var info)) return false; // 设备已拔出/未枚举到
-      _mp.AudioDevice = info;
+      GetOrCreatePlayer().AudioDevice = info;
       _outputDevice = info;
       _outputDeviceId = deviceId;
       Interlocked.Increment(ref _analysisRouteVersion);
@@ -199,12 +226,12 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
   }
 
   /// <summary>换 Source 前把已选设备再贴一次 —— MediaPlayer 换源后有可能回到默认设备。</summary>
-  private void ReapplyOutputDevice()
+  private void ReapplyOutputDevice(MediaPlayer player)
   {
     if (_outputDevice is null) return;
     try
     {
-      _mp.AudioDevice = _outputDevice;
+      player.AudioDevice = _outputDevice;
     }
     catch
     {
@@ -274,14 +301,15 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
       // 起播前就把诊断用的"主机 + 文件名"抄成纯字符串:失败回调可能在源已被 Dispose 之后才到,
       // 那时再读 MediaSource.Uri 会抛 RO_E_CLOSED,把诊断日志变成二次崩溃。
       StoreSourceLabel(sourceUri);
+      var player = GetOrCreatePlayer();
       _mediaSource = MediaSource.CreateFromUri(sourceUri);
-      _mp.Source = _mediaSource;
-      ReapplyOutputDevice();
+      player.Source = _mediaSource;
+      ReapplyOutputDevice(player);
       _hadContent = true;
       _lastPosMs = -1;
       _lastDurMs = 0;
       StartPolling();
-      _mp.Play();
+      player.Play();
     }
     catch (Exception ex)
     {
@@ -296,7 +324,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
   {
     try
     {
-      _mp.Pause();
+      _mp?.Pause();
     }
     catch
     {
@@ -308,7 +336,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
   {
     try
     {
-      _mp.Play();
+      _mp?.Play();
     }
     catch
     {
@@ -321,7 +349,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
   {
     try
     {
-      _mp.Pause();
+      _mp?.Pause();
     }
     catch
     {
@@ -329,7 +357,7 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
 
     try
     {
-      _mp.Source = null;
+      if (_mp is { } player) player.Source = null;
     }
     catch
     {
@@ -343,9 +371,12 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
 
   public void Dispose()
   {
+    if (_disposed) return;
+    _disposed = true;
     SetAudioAnalysisEnabled(false);
-    _mp.MediaFailed -= OnMediaFailed;
     StopPolling();
+    if (_mp is null) return;
+    _mp.MediaFailed -= OnMediaFailed;
     try
     {
       _mp.Pause();
@@ -380,7 +411,8 @@ public sealed class WindowsMediaPlayer : IAudioPlayer
   {
     try
     {
-      var session = _mp.PlaybackSession;
+      if (_mp is not { } player) return;
+      var session = player.PlaybackSession;
       var pos = (long)session.Position.TotalMilliseconds;
       var dur = ReadDuration(session);
       var ms = session.PlaybackState;

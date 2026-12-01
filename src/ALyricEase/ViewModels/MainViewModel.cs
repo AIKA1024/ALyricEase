@@ -84,7 +84,6 @@ public sealed partial class MainViewModel : ViewModelBase
         // 等待时才兜底打开,否则启动即被顶离用户页(实测)。
         Playlist.AutoOpenFavoritesGuard = () => ActivePage == "Favorites";
         if (_activePage == "PersonalHome") _ = PersonalHome.EnsureLoadedAsync();
-        _ = Recommend.EnsureLoadedAsync(); // 启动即拉首页区块(幂等,失败静默)
         if (_activePage != "PersonalHome") _ = Playlist.EnsureQqLoadedAsync(); // 启动恢复 QQ 登录态并拉侧边栏"QQ音乐"分组(失败静默)
     }
 

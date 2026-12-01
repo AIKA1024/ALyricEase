@@ -98,6 +98,8 @@ public sealed record SearchUserItemDto
 /// <summary>歌曲权益(可播性判定;多接口内嵌 privilege,字段名固定)。</summary>
 public sealed record SongPrivilegeDto
 {
+    [JsonPropertyName("cs")] public bool IsCloudSong { get; init; }
+
     public long Id { get; init; }
 
     public int Fee { get; init; }
@@ -322,6 +324,8 @@ public sealed record LyricBody
 
 public sealed record SongDetailResponse
 {
+    public List<SongPrivilegeDto>? Privileges { get; init; }
+
     public int Code { get; init; }
 
     public List<SongDetailItem>? Songs { get; init; }
@@ -386,6 +390,8 @@ public sealed record PlaylistDto
 
 public sealed record PlaylistDetailResponse
 {
+    public List<SongPrivilegeDto>? Privileges { get; init; }
+
     public int Code { get; init; }
 
     public PlaylistDetail? Playlist { get; init; }

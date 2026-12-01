@@ -1297,7 +1297,8 @@ public static class Program
         {
             Environment.ExitCode = System.Threading.Tasks.Task.Run(
                     () => NetEaseCopyrightProbe.RunAsync(
-                        args.Length > 1 && long.TryParse(args[1], out var aid) ? aid : 18893))
+                        args.Length > 1 && long.TryParse(args[1], out var aid) ? aid : 18893,
+                        args.Length > 2 && long.TryParse(args[2], out var pid) ? pid : null))
                 .GetAwaiter().GetResult();
             return;
         }

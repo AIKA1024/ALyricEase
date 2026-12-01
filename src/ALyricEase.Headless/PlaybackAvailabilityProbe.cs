@@ -31,6 +31,23 @@ public static class PlaybackAvailabilityProbe
             && NetEaseApiClient.GetPurchasedStatus(null) is null,
             "明确未购买与缺少购买字段应保持可区分");
 
+        var response = System.Text.Json.JsonSerializer.Deserialize("""
+            {"code":200,"songs":[{"id":1,"name":"Free"},{"id":2074411781,"name":"Variation A"},{"id":3},{"id":4}],
+             "privileges":[{"id":2074411781,"st":-200,"pl":0},{"id":1,"st":0,"pl":320000},{"id":4,"st":-200,"cs":true}]}
+            """, NetEaseJsonContext.Default.SongDetailResponse)!;
+        var mapped = NetEaseApiClient.MapDetailSongs(response);
+        Check(ref failures, mapped.Select(s => s.IsNoCopyright).SequenceEqual([false, true, false, false]),
+            "分离的权益按 ID 匹配，缺失权益与个人云盘曲目保持可尝试");
+        var cachedRow = new SongItemViewModel(new Song { Id = mapped[1].Id, Name = mapped[1].Name },
+            _ => Task.FromResult(true));
+        cachedRow.RebindPlayback((_, _, _) => Task.FromResult(true), null, null, mapped[1]);
+        Check(ref failures, !cachedRow.IsRowEnabled && cachedRow.DisplayTitle == "无版权 · Variation A",
+            "复用旧缓存行后应在播放前显示无版权并禁用");
+        cachedRow.RebindPlayback((_, _, _) => Task.FromResult(true), null, null,
+            new Song { Id = mapped[1].Id, Name = mapped[1].Name });
+        Check(ref failures, cachedRow.IsRowEnabled && cachedRow.DisplayTitle == "Variation A",
+            "版权恢复后缓存行解除禁用并恢复原曲名");
+
         var loggedOut = new TestMusicApi(isLoggedIn: false, isVip: false, isVipLoaded: true);
         var nonVip = new TestMusicApi(isLoggedIn: true, isVip: false, isVipLoaded: true);
         var vip = new TestMusicApi(isLoggedIn: true, isVip: true, isVipLoaded: true);

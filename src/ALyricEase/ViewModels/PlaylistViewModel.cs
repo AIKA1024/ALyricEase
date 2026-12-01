@@ -2952,7 +2952,7 @@ public sealed partial class PlaylistViewModel : ViewModelBase
         {
             var cached = _allTrackRows[adopt].Song;
             var fresh = songs[adopt];
-            if (cached.Id != fresh.Id || cached.Artist != fresh.Artist ||
+            if (cached.Id != fresh.Id || cached.Name != fresh.Name || cached.Artist != fresh.Artist ||
                 cached.Album != fresh.Album || cached.CoverUrl != fresh.CoverUrl) break;
             adopt++;
         }
@@ -3000,7 +3000,7 @@ public sealed partial class PlaylistViewModel : ViewModelBase
                 bindingQueue = null;
                 bindingSource = null;
             }
-            _allTrackRows[index].RebindPlayback(binding, bindingQueue, bindingSource);
+            _allTrackRows[index].RebindPlayback(binding, bindingQueue, bindingSource, songs[index]);
         }
 
         // 共同前缀之后:内容不可信(新增/换序/缓存尾巴),整段按网络结果重做 —— 本来就要加载。

@@ -114,17 +114,27 @@ public sealed partial class SongItemViewModel : ViewModelBase
     /// ArtFallback 占位色 —— 用户看到的就是"图片又加载了一遍"。
     /// 只有"集合元素与行对象都不动、只换行内部的播放绑定"才能保住那张图。
     ///
-    /// Song 元数据不变(同一首歌的同一份元数据),所以展示属性无需通知。</summary>
+    /// 在线数据返回后，复用行并切换到队列中同一首歌的新权益。</summary>
     public void RebindPlayback(
         Func<Song, IReadOnlyList<Song>?, string?, Task<bool>> playSong,
         IReadOnlyList<Song>? queue,
-        string? source)
+        string? source,
+        Song? freshSong = null)
     {
         _playSong = playSong;
         _queue = queue;
         _source = source;
         // 离线快照给这条曲目打的"跳过在线音质升级"标记,到在线为止。
+        var showedCopyright = ShowNoCopyright;
+        var wasVip = IsVip;
+        if (freshSong is not null && !ReferenceEquals(freshSong, Song))
+        {
+            Song = freshSong;
+            OnPropertyChanged(nameof(Song));
+        }
         Song.PreferCachedPlayback = false;
+        if (showedCopyright != ShowNoCopyright) OnPropertyChanged(nameof(DisplayTitle));
+        if (wasVip != IsVip) OnPropertyChanged(nameof(IsVip));
         // 离线时按"有没有本地音频"禁用的行,在线后要按登录/会员重新判定,否则会一直灰着。
         RefreshPlayability();
     }
@@ -158,9 +168,13 @@ public sealed partial class SongItemViewModel : ViewModelBase
         }
     }
 
-    public Song Song { get; }
+    public Song Song { get; private set; }
 
     public string Name => Song.Name;
+
+    private bool ShowNoCopyright => Song.IsNoCopyright && !Song.PreferCachedPlayback;
+
+    public string DisplayTitle => ShowNoCopyright ? $"无版权 · {Name}" : Name;
 
     public string Artist => Song.Artist;
 

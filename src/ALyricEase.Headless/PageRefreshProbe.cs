@@ -63,6 +63,9 @@ internal static class PageRefreshProbe
             var scroll = view.FindControl<ScrollViewer>("PageScroller")!;
             var end = scroll.ScrollBarMaximum.Y;
             Check(vm.Tracks.Count == 210 && handler.TrackPageRequests == 0, "首屏有充足曲目时不触发滚动预取");
+            Check(!vm.Tracks[0].IsRowEnabled && vm.Tracks[1].IsRowEnabled &&
+                window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "无版权 · 歌曲1"),
+                "首屏按歌单分离的权益字段禁用对应行，并直接显示无版权");
             scroll.Offset = new(0, end * 0.65);
             await WaitUntilAsync(() => handler.TrackPageRequests == 1);
             scroll.Offset = new(0, end * 0.75);
@@ -208,18 +211,21 @@ internal static class PageRefreshProbe
             if (path == "/api/v6/playlist/detail" && TrackPagePending is not null)
                 return Task.FromResult(Json(JsonSerializer.Serialize(new
                 {
-                    code = 200, playlist = new
+                    code = 200,
+                    privileges = Enumerable.Range(1, 210).Reverse().Select(id => new
+                        { id, st = id == 1 ? -200 : 0, pl = id == 1 ? 0 : 320000 }),
+                    playlist = new
                     {
                         trackIds = Enumerable.Range(1, 310).Select(id => new { id }),
                         tracks = Enumerable.Range(1, 210).Select(id => new { id, name = $"歌曲{id}" }),
                     },
                 })));
-            if (path == "/weapi/v3/song/detail" && TrackPagePending is { } page)
+            if (path == "/eapi/v3/song/detail" && TrackPagePending is { } page)
             {
                 TrackPageRequests++;
                 return page.Task;
             }
-            if (path == "/weapi/v3/song/detail")
+            if (path == "/eapi/v3/song/detail")
                 return Task.FromResult(Json("""
                     {"code":200,"songs":[
                       {"id":11,"ar":[{"id":7,"name":"歌手"}],"al":{"id":8,"name":"专辑","picUrl":"https://example.test/8.jpg"}},

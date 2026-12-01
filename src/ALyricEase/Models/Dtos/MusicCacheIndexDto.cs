@@ -80,6 +80,8 @@ internal sealed class CachedSongFile
 
     public int Fee { get; set; }
 
+    public bool IsNoCopyright { get; set; }
+
     public long[] ArtistIds { get; set; } = [];
 
     public string[] ArtistNames { get; set; } = [];

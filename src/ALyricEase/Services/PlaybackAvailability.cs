@@ -13,10 +13,10 @@ internal static class PlaybackAvailability
             return !string.IsNullOrEmpty(song.LocalFilePath) && File.Exists(song.LocalFilePath);
 
         if (song.IsPlaybackUnavailable) return false;
-        if (song.IsNoCopyright) return false;
 
         // 已确认有本地音频的离线快照不依赖当前账号在线权益。
         if (song.PreferCachedPlayback) return true;
+        if (song.IsNoCopyright) return false;
 
         // 免费与普通音质免费曲目无需会员。其他收费曲目在能解析账号客户端时，
         // 未登录统一提前禁用（即使模型残留上一账号的已购状态也不能据此放行）。

@@ -71,7 +71,7 @@
                 </Grid>
               </Border>
               <StackPanel Classes="row-title" Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Text="{Binding DisplayTitle}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <!-- 歌手/专辑链接按钮(仿原版 ArtistsAndAlbum),点击出菜单跳歌手/专辑页;两者皆无名时整个隐藏 -->
                 <Button x:Name="ArtistAlbumButton" Classes="row-link" HorizontalAlignment="Left"
                         VerticalAlignment="Center" IsVisible="{Binding HasArtistOrAlbumName}"
@@ -194,7 +194,7 @@
                        Stretch="UniformToFill" />
               </Border>
               <StackPanel Margin="66,0,56,0" VerticalAlignment="Center" Spacing="2">
-                <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Text="{Binding DisplayTitle}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <Button x:Name="ArtistAlbumButton" Classes="row-link" HorizontalAlignment="Left"
                         VerticalAlignment="Center" IsVisible="{Binding HasArtistOrAlbumName}"
                         IsEnabled="{Binding HasArtistOrAlbum}">
@@ -294,7 +294,7 @@
                 </Grid>
               </Border>
               <!-- 歌名:跨列占播放列,悬停收起(仿原版 TitlePanel ColumnSpan) -->
-              <TextBlock Classes="row-title" Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="2" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+              <TextBlock Classes="row-title" Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="2" Text="{Binding DisplayTitle}" FontSize="14" FontWeight="SemiBold"
                          TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <!-- 播放按钮:悬停浮现,居中于歌名与歌手之间 -->
               <Button Grid.Column="3" Theme="{StaticResource RowButtonTheme}" Classes="row-ops row-action row-play-inline"
@@ -397,7 +397,7 @@
                 </Button>
               </Grid>
               <!-- 歌名 -->
-              <TextBlock Classes="row-title" Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="1" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+              <TextBlock Classes="row-title" Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="1" Text="{Binding DisplayTitle}" FontSize="14" FontWeight="SemiBold"
                          TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <!-- 播放按钮 -->
               <Button Grid.Column="2" Theme="{StaticResource RowButtonTheme}" Classes="row-ops row-action row-play-inline"
@@ -472,7 +472,7 @@
                        infra:ManagedCoverImage.Source="{Binding Song.CoverUrl}"
                        Stretch="UniformToFill" />
               </Border>
-              <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="2" Text="{Binding Name}"
+              <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="2" Text="{Binding DisplayTitle}"
                          FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <Button Grid.Column="3" x:Name="ArtistButton" Classes="row-link"
                       Command="{Binding OpenArtistCommand}" VerticalAlignment="Center"
@@ -520,7 +520,7 @@
             <Grid ColumnDefinitions="48,3*,2*,40" Margin="8,0" ColumnSpacing="8">
               <TextBlock Grid.Column="0" Text="{Binding DisplayIndex}" FontSize="12" HorizontalAlignment="Center"
                          VerticalAlignment="Center" Foreground="{DynamicResource TextTertiary}" />
-              <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="1" Text="{Binding Name}"
+              <TextBlock Classes.fileMissing="{Binding IsLocalFileMissing}" Grid.Column="1" Text="{Binding DisplayTitle}"
                          FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <Button Grid.Column="2" x:Name="ArtistButton" Classes="row-link"
                       Command="{Binding OpenArtistCommand}" VerticalAlignment="Center"

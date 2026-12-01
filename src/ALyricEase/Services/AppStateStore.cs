@@ -664,6 +664,7 @@ public sealed class AppStateStore
         DurationMs = song.DurationMs,
         Fee = song.Fee,
         IsPurchased = song.IsPurchased,
+        IsNoCopyright = song.IsNoCopyright,
         ArtistIds = song.ArtistIds.ToArray(),
         ArtistNames = song.ArtistNames.ToArray(),
         ArtistMids = song.ArtistMids.ToArray(),

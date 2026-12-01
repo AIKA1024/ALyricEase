@@ -573,18 +573,8 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
     public async Task<Song?> GetSongDetailAsync(long id, CancellationToken ct = default)
     {
         await TryEnsureAnonymousAsync(ct).ConfigureAwait(false);
-        var payload = new Dictionary<string, object?>
-        {
-            ["c"] = $"[{{\"id\":{id}}}]",
-            ["csrf_token"] = "",
-        };
-        using var req = CreateWeapiRequest("weapi/v3/song/detail", payload, includeRealIp: false);
-        using var doc = await PostJsonAsync(req, ct).ConfigureAwait(false);
-        var resp = doc.RootElement.Deserialize(NetEaseJsonContext.Default.SongDetailResponse);
-        if (resp is null || resp.Code != 200)
-            throw new ApiException("获取歌曲详情失败", resp?.Code ?? -1);
-        var item = resp.Songs?.FirstOrDefault();
-        return item is null ? null : MapDetailSong(item);
+        var songs = await GetSongsByIdsAsync([id], ct).ConfigureAwait(false);
+        return songs.FirstOrDefault(s => s.Id == id);
     }
 
     // ---------- 内部 ----------
@@ -670,7 +660,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         var resp = doc.RootElement.Deserialize(NetEaseJsonContext.Default.SearchResponse);
         if (resp is null || resp.Code != 200 || resp.Result?.Songs is null)
             throw new ApiException("搜索失败", resp?.Code ?? -1);
-        return resp.Result.Songs.Select(MapSearchSong).ToList();
+        return await MapListSongsAsync(resp.Result.Songs, null, ct).ConfigureAwait(false);
     }
 
     /// <summary>歌词(加密通道)。必须走 <c>weapi/song/lyric/v1</c> 且显式带 yv/ytv/yrv=-1 才返回逐字 yrc;
@@ -721,7 +711,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         var resp = doc.RootElement.Deserialize(NetEaseJsonContext.Default.SearchResponse);
         if (resp is null || resp.Code != 200 || resp.Result?.Songs is null)
             throw new ApiException("搜索失败", resp?.Code ?? -1);
-        return resp.Result.Songs.Select(MapSearchSong).ToList();
+        return await MapListSongsAsync(resp.Result.Songs, null, ct).ConfigureAwait(false);
     }
 
     /// <summary>多类型搜索(结果页分区/类型 Tab,对应原版 SearchResultView 的多类型模块)。
@@ -1115,7 +1105,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
             .ToList();
     }
 
-    /// <summary>单次 v6 请求取歌单轨道概览,不补齐元数据。</summary>
+    /// <summary>取歌单轨道概览并核对前段曲目权益。</summary>
     public async Task<PlaylistTrackOverview> GetPlaylistTrackOverviewAsync(long id, CancellationToken ct = default)
     {
         var url = $"{BaseUrl}/api/v6/playlist/detail?id={id}";
@@ -1128,9 +1118,8 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
             throw new ApiException("获取歌单详情失败", resp?.Code ?? -1);
 
         var trackIds = (playlist.TrackIds ?? Enumerable.Empty<TrackIdItem>()).Select(t => t.Id).ToList();
-        var prefix = new List<Song>();
-        foreach (var t in playlist.Tracks ?? Enumerable.Empty<SearchSong>())
-            if (t.Id != 0) prefix.Add(MapSearchSong(t));
+        var prefix = await MapListSongsAsync(
+            (playlist.Tracks ?? []).Where(t => t.Id != 0), resp.Privileges, ct).ConfigureAwait(false);
         return new PlaylistTrackOverview(trackIds, prefix, playlist.CoverImgUrl ?? "", playlist.Creator?.Nickname ?? "", playlist.Creator?.UserId ?? 0);
     }
 
@@ -1175,11 +1164,11 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         return (users, resp.More);
     }
 
-    /// <summary>明文 /api/song/detail 批量取曲目元数据，单批 ≤100 首。供歌单增量加载补齐缺失段。</summary>
+    /// <summary>按账号批量取曲目元数据与权益，单批 ≤100 首。供歌单增量加载补齐缺失段。</summary>
     public async Task<List<Song>> GetSongsByIdsAsync(IReadOnlyList<long> ids, CancellationToken ct = default)
     {
         if (ids.Count == 0) return new List<Song>();
-        return await GetSongDetailsLegacyAsync(ids.Take(100).ToList(), ct).ConfigureAwait(false);
+        return await GetSongDetailsAsync(ids.Take(100).ToList(), ct).ConfigureAwait(false);
     }
 
     // ---------- 红心/喜欢 ----------
@@ -1819,7 +1808,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         if (resp is null || resp.Code != 200 || playlist is null)
             throw new ApiException("获取歌单详情失败", resp?.Code ?? -1);
 
-        var songs = (playlist.Tracks ?? Enumerable.Empty<SearchSong>()).Take(count).Select(MapSearchSong).ToList();
+        var songs = await MapListSongsAsync((playlist.Tracks ?? []).Take(count), resp.Privileges, ct).ConfigureAwait(false);
         if (songs.Count >= count) return songs;
 
         // 前段不足,从 trackIds 前 count 补齐
@@ -1827,47 +1816,99 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         var missing = (playlist.TrackIds ?? Enumerable.Empty<TrackIdItem>())
             .Select(t => t.Id).Take(count).Where(id => !have.Contains(id)).ToList();
         if (missing.Count > 0)
-            songs.AddRange(await GetSongDetailsLegacyAsync(missing, ct).ConfigureAwait(false));
+            songs.AddRange(await GetSongDetailsAsync(missing, ct).ConfigureAwait(false));
         return songs.Take(count).ToList();
     }
 
-    /// <summary>批量取曲目元数据(歌单补页"正在加载更多歌曲…"走这里)。
-    /// 明文 GET /api/song/detail 已被网易云限速(实测整批回 405"操作频繁",每批拖到超时,
-    /// 歌单页永远停在 v6 概览的前 10 首),优先走 weapi v3 加密通道(真实网页客户端同款),
-    /// 加密通道失败再回落明文。</summary>
-    private async Task<List<Song>> GetSongDetailsLegacyAsync(List<long> ids, CancellationToken ct)
+    private async Task<List<Song>> GetSongDetailsAsync(List<long> ids, CancellationToken ct)
     {
-        if (ids.Count == 0) return new List<Song>();
+        var songs = new List<Song>(ids.Count);
+        foreach (var batch in ids.Chunk(100))
+        {
+            var response = await FetchSongDetailsAsync(batch, ct).ConfigureAwait(false);
+            songs.AddRange(MapDetailSongs(response));
+        }
+        return songs;
+    }
+
+    private async Task<SongDetailResponse> FetchSongDetailsAsync(long[] ids, CancellationToken ct)
+    {
+        var c = $"[{string.Join(",", ids.Select(id => $"{{\"id\":{id}}}"))}]";
+        var payload = new Dictionary<string, object?> { ["c"] = c, ["header"] = BuildEapiIdentityHeader() };
         try
         {
-            var c = $"[{string.Join(",", ids.Select(id => $"{{\"id\":{id}}}"))}]";
-            var payload = new Dictionary<string, object?> { ["c"] = c, ["csrf_token"] = "" };
-            using var weapiReq = CreateWeapiRequest("weapi/v3/song/detail", payload, includeRealIp: false);
-            using var weapiDoc = await PostJsonAsync(weapiReq, ct).ConfigureAwait(false);
-            var weapiResp = weapiDoc.RootElement.Deserialize(NetEaseJsonContext.Default.SongDetailResponse);
-            if (weapiResp is { Code: ThrottledCode })
-                throw new ApiException("网易云限速中(操作频繁)", ThrottledCode); // 同账号下明文通道同样被限,不再回落
-            if (weapiResp is { Code: 200 } && weapiResp.Songs is not null)
-                return weapiResp.Songs.Select(MapDetailSong).ToList();
+            using var request = CreateEapiRequest("/api/v3/song/detail", payload, includeRealIp: false, useInterfaceHost: true);
+            return await ReadDetailsAsync(request).ConfigureAwait(false);
         }
-        catch (ApiException ex) when (ex.Code == ThrottledCode)
-        {
-            throw; // 限速不回落明文:同账号下明文通道同样被限,直接交给调用方退避
-        }
-        catch (ApiException)
-        {
-            // 加密通道被 WAF 拦/失败 → 回落明文;限速期明文同样会被 405,
-            // 由调用方"本批未推进即停"保护兜底,滚动重试时再试加密通道
-        }
+        catch (ApiException ex) when (ex.Code != ThrottledCode) { }
+        catch (HttpRequestException) when (!ct.IsCancellationRequested) { }
 
-        var url = $"{BaseUrl}/api/song/detail?ids={Uri.EscapeDataString($"[{string.Join(",", ids)}]")}";
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        ApplyCommonHeaders(req, includeRealIp: false);
-        using var doc = await PostJsonAsync(req, ct).ConfigureAwait(false);
-        var resp = doc.RootElement.Deserialize(NetEaseJsonContext.Default.LegacySongDetailResponse);
-        if (resp is { Code: ThrottledCode })
-            throw new ApiException("网易云限速中(操作频繁)", ThrottledCode);
-        return resp?.Songs?.Select(MapLegacySong).ToList() ?? new List<Song>();
+        // v3 的明文响应也携带独立的 privileges 数组。
+        using var fallback = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/api/v3/song/detail?c={Uri.EscapeDataString(c)}");
+        ApplyCommonHeaders(fallback, includeRealIp: false);
+        return await ReadDetailsAsync(fallback).ConfigureAwait(false);
+
+        async Task<SongDetailResponse> ReadDetailsAsync(HttpRequestMessage request)
+        {
+            using var doc = await PostJsonAsync(request, ct).ConfigureAwait(false);
+            var response = doc.RootElement.Deserialize(NetEaseJsonContext.Default.SongDetailResponse);
+            if (response is not { Code: 200, Songs: not null })
+                throw new ApiException("获取歌曲详情失败", response?.Code ?? -1);
+            return response;
+        }
+    }
+
+    private static Dictionary<long, SongPrivilegeDto> IndexPrivileges(List<SongPrivilegeDto>? privileges)
+    {
+        var result = new Dictionary<long, SongPrivilegeDto>(privileges?.Count ?? 0);
+        if (privileges is not null)
+            foreach (var privilege in privileges)
+                result[privilege.Id] = privilege;
+        return result;
+    }
+
+    internal static List<Song> MapDetailSongs(SongDetailResponse response)
+    {
+        var rights = IndexPrivileges(response.Privileges);
+        return (response.Songs ?? []).Select(s => MapDetailSong(s, rights.GetValueOrDefault(s.Id) ?? s.Privilege)).ToList();
+    }
+
+    private async Task<List<Song>> MapListSongsAsync(IEnumerable<SearchSong> tracks,
+        List<SongPrivilegeDto>? privileges, CancellationToken ct)
+    {
+        var items = tracks.ToList();
+        var rights = IndexPrivileges(privileges);
+        // 网页接口可能省略权益，也可能给账号有权播放的付费歌曲返回负状态。
+        // 只补这部分曲目的详情，保留搜索结果的别名、顺序等展示信息。
+        var pending = new HashSet<long>();
+        foreach (var song in items)
+        {
+            var privilege = rights.GetValueOrDefault(song.Id) ?? song.Privilege;
+            if (privilege is null || privilege.St == -1 || (privilege.St == 0 && privilege.Pl == 0 && !privilege.IsCloudSong))
+                pending.Add(song.Id);
+            else if (song.Fee != 0 && IsCopyrightUnavailable(privilege))
+            {
+                rights[song.Id] = privilege with { St = -1 };
+                pending.Add(song.Id);
+            }
+        }
+        foreach (var batch in pending.Chunk(100))
+        {
+            try
+            {
+                var detail = await FetchSongDetailsAsync(batch, ct).ConfigureAwait(false);
+                var confirmed = IndexPrivileges(detail.Privileges);
+                foreach (var s in detail.Songs ?? [])
+                    if ((confirmed.GetValueOrDefault(s.Id) ?? s.Privilege) is { } privilege)
+                        rights[s.Id] = privilege;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested &&
+                ex is ApiException or HttpRequestException or TaskCanceledException or JsonException)
+            {
+                break;
+            }
+        }
+        return items.Select(s => MapSearchSong(s, rights.GetValueOrDefault(s.Id) ?? s.Privilege)).ToList();
     }
 
     // ---------- 首页推荐(明文 GET,匿名可用) ----------
@@ -2122,7 +2163,9 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         AlbumId = s.Album?.Id ?? 0,
     };
 
-    private static Song MapSearchSong(SearchSong s) => new()
+    private static Song MapSearchSong(SearchSong s) => MapSearchSong(s, s.Privilege);
+
+    private static Song MapSearchSong(SearchSong s, SongPrivilegeDto? privilege) => new()
     {
         AvailableQualityLevels = SongQualityMetadata.NetEase(s.StandardQuality, s.HighQuality, s.LosslessQuality, s.HiResQuality),
         Id = s.Id,
@@ -2136,14 +2179,14 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         CoverUrl = s.Album?.PicUrl ?? "",
         DurationMs = s.DurationMs,
         Fee = s.Fee,
-        IsPurchased = GetPurchasedStatus(s.Privilege),
-        IsNoCopyright = IsCopyrightUnavailable(s.Privilege),
+        IsPurchased = GetPurchasedStatus(privilege),
+        IsNoCopyright = IsCopyrightUnavailable(privilege),
         ArtistIds = s.Artists is { Count: > 0 } ? s.Artists.Select(a => a.Id).ToList() : new List<long>(),
         ArtistNames = s.Artists is { Count: > 0 } ? s.Artists.Select(a => a.Name).ToList() : new List<string>(),
         AlbumId = s.Album?.Id ?? 0,
     };
 
-    private static Song MapDetailSong(SongDetailItem s)
+    private static Song MapDetailSong(SongDetailItem s, SongPrivilegeDto? privilege)
     {
         var artists = s.ShortArtists ?? s.Artists;
         var album = s.ShortAlbum ?? s.Album;
@@ -2157,8 +2200,8 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
             CoverUrl = album?.PicUrl ?? "",
             DurationMs = s.DurationMs,
             Fee = s.Fee,
-            IsPurchased = GetPurchasedStatus(s.Privilege),
-            IsNoCopyright = IsCopyrightUnavailable(s.Privilege),
+            IsPurchased = GetPurchasedStatus(privilege),
+            IsNoCopyright = IsCopyrightUnavailable(privilege),
             ArtistIds = artists?.Select(a => a.Id).ToList() ?? [],
             ArtistNames = artists?.Select(a => a.Name).ToList() ?? [],
             AlbumId = album?.Id ?? 0,
@@ -2168,7 +2211,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
     /// <summary>网易云只有 st=-200 表示明确无版权；-1 等状态在搜索接口中可能与
     /// 歌曲详情矛盾，不能据此阻止用户请求实际播放地址。</summary>
     internal static bool IsCopyrightUnavailable(SongPrivilegeDto? privilege)
-        => privilege?.St == -200;
+        => privilege is { St: -200, IsCloudSong: false };
 
     /// <summary>payed=3/5 表示已购；privilege 缺失时保留未知，避免把旧缓存或精简接口误判为未购。</summary>
     internal static bool? GetPurchasedStatus(SongPrivilegeDto? privilege)

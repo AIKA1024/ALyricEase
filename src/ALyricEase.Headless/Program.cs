@@ -1394,6 +1394,12 @@ public static class Program
             return;
         }
 
+        if (args.Length > 0 && args[0] == "--inapp-acrylic")
+        {
+            InAppAcrylicProbe.Run();
+            return;
+        }
+
         // 菜单高度探针(不触网):实测各处菜单高度,核对入场偏移的"遮掉比例"
         if (args.Length > 0 && args[0] == "--menuheight")
         {

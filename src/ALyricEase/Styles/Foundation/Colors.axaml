@@ -72,6 +72,9 @@
                                          TintOpacity="1"
                                          MaterialOpacity="{OnPlatform Default=0.2, Android=1}"
                                          FallbackColor="#F3F3F3" />
+            <ExperimentalAcrylicMaterial x:Key="InAppAcrylicMaterial" BackgroundSource="None"
+                                         TintColor="{OnPlatform Default='#FFFFFF', Android='#E3E5E7'}"
+                                         TintOpacity="1" MaterialOpacity="1" FallbackColor="#F3F3F3" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="AppBackground" Color="#141516" />
@@ -139,6 +142,9 @@
                                          TintColor="#000000"
                                          TintOpacity="1"
                                          MaterialOpacity="{OnPlatform Default=0.2, Android=1}"
+                                         FallbackColor="#141516" />
+            <ExperimentalAcrylicMaterial x:Key="InAppAcrylicMaterial" BackgroundSource="None"
+                                         TintColor="#000000" TintOpacity="1" MaterialOpacity="1"
                                          FallbackColor="#141516" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>

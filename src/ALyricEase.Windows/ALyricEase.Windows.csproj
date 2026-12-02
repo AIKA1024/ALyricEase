@@ -38,6 +38,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <ProjectReference Include="..\ALyricEase\ALyricEase.csproj" />
   </ItemGroup>
 

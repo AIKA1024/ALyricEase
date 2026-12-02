@@ -101,11 +101,10 @@ internal static class PersonalHomeProbe
         int CoversAtSize(string cardClass, int size) => cards.Where(b => b.Classes.Contains(cardClass))
             .SelectMany(b => b.GetVisualDescendants().OfType<Image>())
             .Count(image => ManagedCoverImage.GetDecodeSize(image) == size);
-        Check(CoversAtSize("taste-card", 150) == 2 && CoversAtSize("playlist-card", 300) == 6,
-            "喜欢小卡解码 150、常规卡 300");
+        Check(CoversAtSize("taste-card", 150) == 2, "喜欢小卡解码 150");
         // —— 创建/收藏区大图/列表切换 ——
         Check(!home.CreatedIsListMode && !home.CollectedIsListMode, "桌面默认大图显示");
-        CheckPlaylistCardLayout(window);
+        await CheckPlaylistCardLayoutAsync(window);
         home.CollectedIsListMode = true;
         await Task.Delay(40);
         var pageScroller = view.FindControl<ScrollViewer>("PageScroller")!;
@@ -132,7 +131,7 @@ internal static class PersonalHomeProbe
             await Task.Delay(60);
             CheckAccounts(window, stacked: true);
             CheckPlaylistDisplayMode(window, narrow: width <= 500, expectedRows: width <= 500 ? 6 : 0);
-            if (width > 500) CheckPlaylistCardLayout(window);
+            if (width > 500) await CheckPlaylistCardLayoutAsync(window);
             Check(!home.CreatedIsListMode && !home.CollectedIsListMode, "窗口缩放不改写两个区域的大图偏好");
             var scroller = view.FindControl<ScrollViewer>("PageScroller")!;
             Check(scroller.Extent.Width <= scroller.Viewport.Width + 1, $"{width}px 无横向溢出");
@@ -263,7 +262,9 @@ internal static class PersonalHomeProbe
             .Where(list => list.Classes.Contains("playlist-rows") && list.IsEffectivelyVisible)
             .Sum(list => list.ItemCount);
         Check(rowCount == expectedRows, $"{window.Width}px 列表包含 {expectedRows} 个条目");
-        Check(buttons.Count(button => button.Classes.Contains("playlist-card")) == 6 - expectedRows,
+        var cardCount = window.GetVisualDescendants().OfType<ALyricEase.Controls.CardGrid>()
+            .Where(grid => grid.IsEffectivelyVisible).Sum(grid => grid.ItemsSource!.Cast<object>().Count());
+        Check(cardCount == 6 - expectedRows,
             $"{window.Width}px 大图与列表显示互斥");
         Check(buttons.Count(button => button.Classes.Contains("playlist-mode-switch")) == (narrow ? 0 : 2),
             $"{window.Width}px 切换按钮按屏幕宽度显隐");
@@ -276,24 +277,37 @@ internal static class PersonalHomeProbe
         }
     }
 
-    private static void CheckPlaylistCardLayout(Window window)
+    private static async Task CheckPlaylistCardLayoutAsync(Window window)
     {
-        var cards = window.GetVisualDescendants().OfType<Button>()
-            .Where(button => button.Classes.Contains("playlist-card") && button.IsEffectivelyVisible).ToArray();
-        Check(cards.Length == 6, "长标题布局检查覆盖创建及收藏歌单");
-        foreach (var card in cards)
+        var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().Single(x => x.Name == "PageScroller");
+        var offset = scroller.Offset;
+        var checkedCards = new HashSet<PlaylistItemViewModel>();
+        for (double y = 0;; y += Math.Max(1, scroller.Viewport.Height * 0.8))
         {
-            var name = ((PlaylistItemViewModel)card.DataContext!).Name;
-            var art = card.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("playlist-art"));
-            var badge = card.GetVisualDescendants().OfType<Panel>().Single(panel => panel.Classes.Contains("source-badge"));
-            var artOrigin = art.TranslatePoint(default, card)!.Value;
-            var badgeOrigin = badge.TranslatePoint(default, card)!.Value;
-            Check(Math.Abs(art.Bounds.Width - 200) < 1, $"{name}: 封面尺寸正确");
-            Check(Math.Abs(card.Bounds.Width - 200) < 1, $"{name}: 长标题不撑宽大图卡片（实际 {card.Bounds.Width}）");
-            Check(Math.Abs(badgeOrigin.X - artOrigin.X - 2) < 1
-                  && Math.Abs(badgeOrigin.Y + badge.Bounds.Height - (artOrigin.Y + art.Bounds.Height - 2)) < 1,
-                $"{name}: 平台 logo 保持在封面左下角");
+            scroller.Offset = new Vector(0, Math.Min(y, scroller.ScrollBarMaximum.Y));
+            await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
+            foreach (var card in window.GetVisualDescendants().OfType<Button>()
+                         .Where(b => b.Classes.Contains("playlist-card") && b.IsEffectivelyVisible))
+            {
+                if (card.DataContext is not PlaylistItemViewModel item || !checkedCards.Add(item)) continue;
+                Check(card.GetVisualDescendants().OfType<Image>().Any(i => ManagedCoverImage.GetDecodeSize(i) == 300),
+                    "常规卡封面使用 300 像素解码");
+                var name = item.Name;
+                var art = card.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("playlist-art"));
+                var badge = card.GetVisualDescendants().OfType<Panel>().Single(panel => panel.Classes.Contains("source-badge"));
+                var artOrigin = art.TranslatePoint(default, card)!.Value;
+                var badgeOrigin = badge.TranslatePoint(default, card)!.Value;
+                Check(Math.Abs(art.Bounds.Width - 200) < 1, $"{name}: 封面尺寸正确");
+                Check(Math.Abs(card.Bounds.Width - 200) < 1, $"{name}: 长标题不撑宽大图卡片（实际 {card.Bounds.Width}）");
+                Check(Math.Abs(badgeOrigin.X - artOrigin.X - 2) < 1
+                      && Math.Abs(badgeOrigin.Y + badge.Bounds.Height - (artOrigin.Y + art.Bounds.Height - 2)) < 1,
+                    $"{name}: 平台 logo 保持在封面左下角");
+            }
+            if (y >= scroller.ScrollBarMaximum.Y) break;
         }
+        Check(checkedCards.Count == 6, "滚动后六张卡片均可见且布局正确");
+        scroller.Offset = offset;
+        await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
     }
 
     private static PlaylistItemViewModel Item(long id, string name, MusicSource source, int count, long dirId = 0)

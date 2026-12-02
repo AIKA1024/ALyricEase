@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:infra="using:ALyricEase.Infrastructure"
+             xmlns:controls="using:ALyricEase.Controls"
              xmlns:vm="using:ALyricEase.ViewModels"
              x:DataType="vm:UserProfileViewModel"
              x:CompileBindings="True"
@@ -346,13 +347,8 @@
         </StackPanel>
         <StackPanel IsVisible="{Binding HasCreated}" Spacing="14">
           <TextBlock Classes="section-title" Text="参与创作的歌单" />
-          <ItemsControl Classes="hcards" ItemsSource="{Binding CreatedPlaylists}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
+          <controls:CardGrid ItemsSource="{Binding CreatedPlaylists}">
+              <controls:CardGrid.CardTemplate>
                 <DataTemplate x:DataType="vm:PlaylistItemViewModel">
                   <Button Classes="card" Tapped="OnPlaylistRowTapped" ContextRequested="OnPlaylistContextRequested">
                     <StackPanel>
@@ -390,18 +386,13 @@
                     </StackPanel>
                   </Button>
                 </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+              </controls:CardGrid.CardTemplate>
+            </controls:CardGrid>
         </StackPanel>
         <StackPanel IsVisible="{Binding HasCollected}" Spacing="14">
           <TextBlock Classes="section-title" Text="收藏的歌单" />
-          <ItemsControl Classes="hcards" ItemsSource="{Binding CollectedPlaylists}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
+          <controls:CardGrid ItemsSource="{Binding CollectedPlaylists}">
+              <controls:CardGrid.CardTemplate>
                 <DataTemplate x:DataType="vm:PlaylistItemViewModel">
                   <Button Classes="card" Tapped="OnPlaylistRowTapped" ContextRequested="OnPlaylistContextRequested">
                     <StackPanel>
@@ -439,8 +430,8 @@
                     </StackPanel>
                   </Button>
                 </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+              </controls:CardGrid.CardTemplate>
+            </controls:CardGrid>
         </StackPanel>
       </StackPanel>
 
@@ -498,6 +489,7 @@
             <TextBlock Classes="section-title-narrow" Text="参与创作的歌单" />
             <Border Height="1" Background="{DynamicResource UserSectionCardDivider}" />
             <ItemsControl ItemsSource="{Binding CreatedPlaylists}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:PlaylistItemViewModel">
                   <Button Classes="user-row" Tapped="OnPlaylistRowTapped" ContextRequested="OnPlaylistContextRequested">
@@ -539,6 +531,7 @@
             <TextBlock Classes="section-title-narrow" Text="收藏的歌单" />
             <Border Height="1" Background="{DynamicResource UserSectionCardDivider}" />
             <ItemsControl ItemsSource="{Binding CollectedPlaylists}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:PlaylistItemViewModel">
                   <Button Classes="user-row" Tapped="OnPlaylistRowTapped" ContextRequested="OnPlaylistContextRequested">

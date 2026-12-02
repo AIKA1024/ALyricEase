@@ -155,6 +155,7 @@
               Background="{DynamicResource UserSectionCardBackground}"
               BorderBrush="{DynamicResource ListCardBorder}" BorderThickness="1">
       <ItemsControl x:Name="Rows" ItemsSource="{Binding Playlists}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:PlaylistItemViewModel">
             <Button Classes="user-row" Tapped="OnPlaylistRowTapped" KeyDown="OnPlaylistKeyDown"

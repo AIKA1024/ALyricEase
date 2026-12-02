@@ -101,6 +101,18 @@ internal static class PageRefreshProbe
         Check(vm.CreatedPlaylists.Count == 120 && vm.TasteRows.Count == 1 && vm.CollectedPlaylists.Count == 1,
             "用户资料页三组内容完整");
         Check(adds == 1 && !vm.IsLoading, "120 个自建歌单仅发出一次追加通知");
+        var scroller = view.FindControl<ScrollViewer>("PageScroller")!;
+        foreach (var lastPage in new[] { false, true })
+        {
+            if (lastPage) scroller.ScrollToEnd();
+            await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
+            var cards = view.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.Classes.Contains("card"))
+                .Select(button => button.DataContext).OfType<PlaylistItemViewModel>().ToArray();
+            var expected = lastPage ? vm.CollectedPlaylists[^1] : vm.CreatedPlaylists[0];
+            Check(cards.Contains(expected) && cards.Length < vm.CreatedPlaylists.Count / 2,
+                $"用户页{(lastPage ? "末屏" : "首屏")}按需实化 {cards.Length} 张歌单卡");
+        }
         vm.CreatedPlaylists[0].UpdatePlayCount(12345);
         vm.CreatedPlaylists[0].UpdateTrackCount(88);
         vm.UpdatePageScrollOffset(340);

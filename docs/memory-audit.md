@@ -40,7 +40,7 @@ adb logcat -d -s ALyricEaseProbe:I
 | | `BoundedImageMemoryCache` | `CoverLoader` |
 |---|---|---|
 | 位置 | `Infrastructure/BoundedImageMemoryCache.cs` | `Infrastructure/CoverLoader.cs` |
-| 预算 | `ImageMemoryBudget.LeaseCache*`：桌面 64MB **且** 512 项；Android **ART 堆上限 / 4** 夹在 [12MB, 48MB]，条目按 192KB/张折算（下限 48） | `ImageMemoryBudget.DirectCache*`：桌面 16MB **且** 128 项；Android `max(4MB, 租约字节/4)`、条目 `max(32, 租约条目/4)` |
+| 预算 | `ImageMemoryBudget.LeaseCache*`：桌面 24 MiB **且** 512 项；Android **ART 堆上限 / 4** 夹在 [12MB, 48MB]，条目按 192KB/张折算（下限 48） | `ImageMemoryBudget.DirectCache*`：桌面 16MB **且** 128 项；Android `max(4MB, 租约字节/4)`、条目 `max(32, 租约条目/4)` |
 | 淘汰语义 | 真 `Dispose()` 位图 | 只从字典摘引用，位图交给 GC |
 | 租约 | 有（可见控件持有期间不淘汰） | 无 |
 | 使用者 | XAML 里的 `Image` 控件（`ManagedCoverImage` 附加属性） | 播放器等需要直接拿 `IImage` 的低频大图 |

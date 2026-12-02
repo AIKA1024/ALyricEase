@@ -7,14 +7,7 @@
 
 ## 1. 做法:抽成一个共用控件
 
-新建 `Controls/AlbumCard.axaml`(+ code-behind),歌手页(`ArtistView.axaml`)与全部专辑页
-(`Controls/AlbumGrid.axaml`)的 `DataTemplate` 都只剩一行:
-
-```xml
-<DataTemplate x:DataType="vm:AlbumCardViewModel">
-  <controls:AlbumCard />
-</DataTemplate>
-```
+歌手页（`ArtistView.axaml`）和全部专辑页（`Controls/AlbumGrid.cs`）的卡片模板共用 `Controls/AlbumCard.axaml`。全部专辑页通过 `CardGrid` 按行加载视口附近的卡片。
 
 控件内部:
 

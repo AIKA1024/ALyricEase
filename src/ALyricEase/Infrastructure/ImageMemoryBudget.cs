@@ -29,8 +29,8 @@ namespace ALyricEase.Infrastructure;
 /// </summary>
 internal static class ImageMemoryBudget
 {
-    /// <summary>桌面:64MB 解码图 / 512 项。约等于 20 张全尺寸封面或 3000 张 220px 缩略图。</summary>
-    private const long DesktopLeaseBytes = 64L * 1024 * 1024;
+    /// <summary>桌面保留约 70 张 300×300 的解码封面。屏上仍在使用的位图由租约保护。</summary>
+    private const long DesktopLeaseBytes = 24L * 1024 * 1024;
     private const int DesktopLeaseItems = 512;
     private const long DesktopDirectBytes = 16L * 1024 * 1024;
     private const int DesktopDirectItems = 128;

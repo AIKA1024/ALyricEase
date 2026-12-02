@@ -1,5 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:ALyricEase.Controls"
+             xmlns:views="using:ALyricEase.Views"
              xmlns:vm="using:ALyricEase.ViewModels"
              xmlns:infra="using:ALyricEase.Infrastructure"
              x:Class="ALyricEase.Views.PersonalHomeView"
@@ -88,7 +90,7 @@
           <Panel Classes="source-badge" Grid.Row="0" Grid.ColumnSpan="2"
                  HorizontalAlignment="Left" VerticalAlignment="Bottom"
                  Margin="2,0,0,2" Width="16" Height="16" IsHitTestVisible="False"
-                 IsVisible="{Binding $parent[ItemsControl].((vm:PersonalHomeViewModel)DataContext).ShowSourceBadges}">
+                 IsVisible="{Binding $parent[views:PersonalHomeView].((vm:PersonalHomeViewModel)DataContext).ShowSourceBadges}">
             <Image infra:ManagedCoverImage.DecodeSize="0" Source="{Binding SourceBadge}" Stretch="Uniform"
                    RenderOptions.BitmapInterpolationMode="HighQuality" />
           </Panel>
@@ -134,7 +136,7 @@
                免得被注册默认值/样式污染探针的解码尺寸统计 -->
           <Panel Classes="source-badge" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                  Margin="2,0,0,2" Width="16" Height="16" IsHitTestVisible="False"
-                 IsVisible="{Binding $parent[ItemsControl].((vm:PersonalHomeViewModel)DataContext).ShowSourceBadges}">
+                 IsVisible="{Binding $parent[views:PersonalHomeView].((vm:PersonalHomeViewModel)DataContext).ShowSourceBadges}">
             <Image infra:ManagedCoverImage.DecodeSize="0" Source="{Binding SourceBadge}" Stretch="Uniform"
                    RenderOptions.BitmapInterpolationMode="HighQuality" />
           </Panel>
@@ -236,7 +238,7 @@
     <Style Selector="Border.playlist-content.list-mode ItemsControl.playlist-rows">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="Border.playlist-content.list-mode ItemsControl.pgrid">
+    <Style Selector="Border.playlist-content.list-mode controls|CardGrid.pgrid">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Border.identity-card">
@@ -418,10 +420,6 @@
       <Setter Property="Background" Value="#31C27C" />
     </Style>
     <Style Selector="UniformGrid.taste-grid"><Setter Property="Columns" Value="2" /></Style>
-    <!-- 大图卡流式排列(WrapPanel,用户页 hcards 同款):固定 200 方图,间距由容器边距提供 -->
-    <Style Selector="ItemsControl.pgrid > ContentPresenter">
-      <Setter Property="Margin" Value="0,0,12,12" />
-    </Style>
     <Style Selector="StackPanel.home-content"><Setter Property="Margin" Value="32,28,32,120" /></Style>
     <Style Selector="ContentControl.qq-account"><Setter Property="Grid.Column" Value="1" /></Style>
     <ContainerQuery Name="homeHost" Query="max-width:760">
@@ -443,7 +441,7 @@
       <Style Selector="ToggleButton.playlist-mode-switch">
         <Setter Property="IsVisible" Value="False" />
       </Style>
-      <Style Selector="Border.playlist-content ItemsControl.pgrid">
+      <Style Selector="Border.playlist-content controls|CardGrid.pgrid">
         <Setter Property="IsVisible" Value="False" />
       </Style>
       <Style Selector="Border.playlist-content ItemsControl.playlist-rows">
@@ -510,9 +508,7 @@
         </Grid>
         <Border Classes="playlist-content" Classes.list-mode="{Binding CreatedIsListMode}">
           <Panel>
-            <ItemsControl Classes="pgrid" ItemsSource="{Binding CreatedPlaylists}" ItemTemplate="{StaticResource PlaylistCard}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            </ItemsControl>
+            <controls:CardGrid Classes="pgrid" ItemsSource="{Binding CreatedPlaylists}" CardTemplate="{StaticResource PlaylistCard}" />
             <ItemsControl Classes="playlist-rows" ItemsSource="{Binding CreatedPlaylists}" ItemTemplate="{StaticResource PlaylistRow}" />
           </Panel>
         </Border>
@@ -541,9 +537,7 @@
         </Grid>
         <Border Classes="playlist-content" Classes.list-mode="{Binding CollectedIsListMode}">
           <Panel>
-            <ItemsControl Classes="pgrid" ItemsSource="{Binding CollectedPlaylists}" ItemTemplate="{StaticResource PlaylistCard}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            </ItemsControl>
+            <controls:CardGrid Classes="pgrid" ItemsSource="{Binding CollectedPlaylists}" CardTemplate="{StaticResource PlaylistCard}" />
             <ItemsControl Classes="playlist-rows" ItemsSource="{Binding CollectedPlaylists}" ItemTemplate="{StaticResource PlaylistRow}" />
           </Panel>
         </Border>

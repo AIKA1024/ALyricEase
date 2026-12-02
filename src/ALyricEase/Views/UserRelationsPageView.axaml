@@ -197,6 +197,7 @@
               Background="{DynamicResource UserSectionCardBackground}"
               BorderBrush="{DynamicResource ListCardBorder}" BorderThickness="1">
         <ItemsControl ItemsSource="{Binding Users}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:UserRelationItemViewModel">
               <Button Classes="user-row" Tapped="OnUserRowTapped"

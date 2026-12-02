@@ -8,25 +8,34 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using ALyricEase.ViewModels;
+using Avalonia.Controls.Templates;
 
 namespace ALyricEase.Controls;
 
-/// <summary>一行专辑卡片(<= ColumnsPerRow 张):纵向虚拟化的分块单位。</summary>
-public sealed class AlbumRow(IReadOnlyList<AlbumCardViewModel> cards)
+/// <summary>一行卡片(<= ColumnsPerRow 张):纵向虚拟化的分块单位。</summary>
+public sealed class CardGridRow(IReadOnlyList<object> cards)
 {
-    public ObservableCollection<AlbumCardViewModel> Cards { get; } = new(cards);
+    public ObservableCollection<object> Cards { get; } = new(cards);
 }
 
 /// <summary>
-/// 纵向滚动专辑网格("查看更多"专辑页用):卡片按 ColumnsPerRow 切成行,
+/// 歌单及专辑共用的纵向滚动卡片网格:卡片按 ColumnsPerRow 切成行,
 /// 纵向 VirtualizingStackPanel 只实例化视口附近的行;列数随控件宽度自适应
 /// (212px/卡:200 卡片 + 12 右边距,至少 1 列)。分块机制与 SongGridView 同源。
 /// </summary>
-public partial class AlbumGrid : UserControl
+public partial class CardGrid : UserControl
 {
     public static readonly StyledProperty<IEnumerable?> ItemsSourceProperty =
-        AvaloniaProperty.Register<AlbumGrid, IEnumerable?>(nameof(ItemsSource));
+        AvaloniaProperty.Register<CardGrid, IEnumerable?>(nameof(ItemsSource));
+
+    public static readonly StyledProperty<IDataTemplate?> CardTemplateProperty =
+        AvaloniaProperty.Register<CardGrid, IDataTemplate?>(nameof(CardTemplate));
+
+    public IDataTemplate? CardTemplate
+    {
+        get => GetValue(CardTemplateProperty);
+        set => SetValue(CardTemplateProperty, value);
+    }
 
     /// <summary>当前订阅的集合变更源(ItemsSource 实例),卸载时退订。</summary>
     private INotifyCollectionChanged? _observedSource;
@@ -35,12 +44,12 @@ public partial class AlbumGrid : UserControl
     private bool _isAttached;
     private int _rebuildGeneration;
     private int _columnsPerRow = 5;
-    private readonly ObservableCollection<AlbumRow> _rows = new();
+    private readonly ObservableCollection<CardGridRow> _rows = new();
 
     /// <summary>性能回归探针使用：实际更新行分块的次数。</summary>
     internal int RebuildCount { get; private set; }
 
-    public AlbumGrid()
+    public CardGrid()
     {
         InitializeComponent();
         Rows.ItemsSource = _rows;
@@ -145,7 +154,7 @@ public partial class AlbumGrid : UserControl
     private void RebuildRows()
     {
         if (Rows is null) return; // 属性早于 InitializeComponent 设置时面板尚不存在
-        var cards = ItemsSource?.OfType<AlbumCardViewModel>().ToList() ?? [];
+        var cards = ItemsSource?.OfType<object>().ToList() ?? [];
         var perRow = Math.Max(1, _columnsPerRow);
         var count = (cards.Count + perRow - 1) / perRow;
         var changed = _rows.Count != count;
@@ -153,7 +162,7 @@ public partial class AlbumGrid : UserControl
         for (var i = 0; i < count; i++)
         {
             var slice = cards.GetRange(i * perRow, Math.Min(perRow, cards.Count - i * perRow));
-            if (i >= _rows.Count) _rows.Add(new AlbumRow(slice));
+            if (i >= _rows.Count) _rows.Add(new CardGridRow(slice));
             else if (!_rows[i].Cards.SequenceEqual(slice))
             {
                 changed = true;

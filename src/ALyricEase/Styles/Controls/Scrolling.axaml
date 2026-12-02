@@ -21,10 +21,13 @@
     <CornerRadius x:Key="ScrollBarCornerRadius">3</CornerRadius>
 
     <!-- 滑块:Rectangle(WinUI 观感),收起/展开形变过渡。
-         注意:Fluent 调色板没有 ScrollBarThumbBackground/ScrollBarThumbBorderBrush 键
-         (只有 *ThumbFill* 与 PanningThumbBackground),不要引用不存在的键(会静默透明)。 -->
+         ⚠ 静止填充必须用项目自己的 ScrollBarThumbRest(Colors.axaml,亮 #72000000 / 暗 #8BFFFFFF)。
+         别再用 Fluent 的 ScrollBarPanningThumbBackground:Fluent 1 有这个键、Fluent 2 删了,
+         引用不存在的键会静默解析成 null ⇒ 滑块静止时**什么都不画**,症状就是"滚动条默认隐藏、
+         悬停才出来"(2026-12-02 用户报告,切 Fluent 2 后)。回归线:Headless 的 scrollbar 探针检查 Fill 不为空。
+         其余三态配色键 *ThumbFillPointerOver/Pressed/Disabled* 两个版本都有,可继续引用。 -->
     <ControlTheme x:Key="ScrollBarThumb" TargetType="Thumb">
-      <Setter Property="Background" Value="{DynamicResource ScrollBarPanningThumbBackground}" />
+      <Setter Property="Background" Value="{DynamicResource ScrollBarThumbRest}" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate>
@@ -118,7 +121,7 @@
                   <Rectangle Name="TrackRect"
                              Fill="{DynamicResource ScrollBarTrackFill}"
                              Stroke="{DynamicResource ScrollBarTrackStroke}"
-                             StrokeThickness="{DynamicResource ScrollBarTrackBorderThemeThickness}"
+                             StrokeThickness="{DynamicResource ScrollBarTrackThemeBorderThickness}"
                              Opacity="0"
                              RadiusX="2" RadiusY="2"
                              Grid.RowSpan="3">
@@ -167,7 +170,7 @@
                     </Track.IncreaseButton>
                     <Thumb Theme="{StaticResource ScrollBarThumb}"
                            Opacity="1"
-                           Background="{DynamicResource ScrollBarPanningThumbBackground}"
+                           Background="{DynamicResource ScrollBarThumbRest}"
                            Width="{StaticResource ScrollBarVerticalThumbMinWidth}"
                            MinHeight="{StaticResource ScrollBarVerticalThumbMinHeight}"
                            CornerRadius="{TemplateBinding CornerRadius}"
@@ -206,7 +209,7 @@
                               <Rectangle Name="TrackRect"
                                          Fill="{DynamicResource ScrollBarTrackFill}"
                                          Stroke="{DynamicResource ScrollBarTrackStroke}"
-                                         StrokeThickness="{DynamicResource ScrollBarTrackBorderThemeThickness}"
+                                         StrokeThickness="{DynamicResource ScrollBarTrackThemeBorderThickness}"
                                          Opacity="0"
                                          RadiusX="2" RadiusY="2"
                                          Grid.ColumnSpan="3">
@@ -253,7 +256,7 @@
                     </Track.IncreaseButton>
                     <Thumb Theme="{StaticResource ScrollBarThumb}"
                            Opacity="1"
-                           Background="{DynamicResource ScrollBarPanningThumbBackground}"
+                           Background="{DynamicResource ScrollBarThumbRest}"
                            MinWidth="{DynamicResource ScrollBarHorizontalThumbMinWidth}"
                            Height="{DynamicResource ScrollBarHorizontalThumbMinHeight}"
                            CornerRadius="{TemplateBinding CornerRadius}"

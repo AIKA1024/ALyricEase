@@ -66,6 +66,10 @@
             <SolidColorBrush x:Key="NavigationPaneBackground" Color="#C8F3F3F3" />
             <SolidColorBrush x:Key="NavigationSelected" Color="#10000000" />
             <SolidColorBrush x:Key="StickyHeaderBackground" Color="#F5F3F3F3" />
+            <!-- 滚动条滑块的"静止"填充。不要换回主题键:ScrollBarPanningThumbBackground 在 Fluent 1 有、
+                 Fluent 2 已删除,引用不存在的键会静默解析成 null ⇒ 滑块静止时画不出来,看起来像"滚动条默认隐藏"。
+                 取值与 Fluent 2 自带滚动条的静止色一致(亮 #72000000 / 暗 #8BFFFFFF)。回归线:Headless 的 scrollbar 探针。 -->
+            <SolidColorBrush x:Key="ScrollBarThumbRest" Color="#72000000" />
             <ExperimentalAcrylicMaterial x:Key="AppAcrylicMaterial"
                                          BackgroundSource="Digger"
                                          TintColor="{OnPlatform Default='#FFFFFF', Android='#E3E5E7'}"
@@ -137,6 +141,8 @@
             <SolidColorBrush x:Key="NavigationPaneBackground" Color="#D0181818" />
             <SolidColorBrush x:Key="NavigationSelected" Color="#12FFFFFF" />
             <SolidColorBrush x:Key="StickyHeaderBackground" Color="#F5202020" />
+            <!-- 滚动条滑块静止填充:见亮色字典处的说明(主题的 ScrollBarPanningThumbBackground 在 Fluent 2 已删除) -->
+            <SolidColorBrush x:Key="ScrollBarThumbRest" Color="#8BFFFFFF" />
             <ExperimentalAcrylicMaterial x:Key="AppAcrylicMaterial"
                                          BackgroundSource="Digger"
                                          TintColor="#000000"

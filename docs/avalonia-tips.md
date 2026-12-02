@@ -2414,6 +2414,43 @@ state.json 往返、聚合成员/空聚合清理、详情页引用与复位、�
 已核对没问题的:ComboBox(自绘模板)、菜单、设置页普通行;`Expander` 的悬停/展开态**还没人工看过**,
 动设置页之前先在真机上过一眼。
 
+**风险 2:主题配色键会被删,`DynamicResource` 静默解析成 null(2026-12-02 补记)**
+
+症状:切 Fluent 2 后,**滚动条静止时整条看不见,鼠标放上去才浮现**(用户报告)。容易被误判成
+"自定义 ControlTheme 没生效、被 Fluent2 的模板顶掉了",实际模板是好的(`TrackRect` /
+`PART_LineUpButton` 都在),是**画刷没解析到**:
+
+- `Styles/Controls/Scrolling.axaml` 里滑块的静止填充用的是 `ScrollBarPanningThumbBackground`。
+  这个键 **Fluent 1 有**(实测 `#FF7A7A7A` / 暗 `#FF858585`)、**Fluent 2 删了**
+  ⇒ `Fill=null` 的 `Rectangle` 什么都不画 ⇒ 静止态"隐形"。
+- 指针移到滑块上时,`^:pointerover` 把填充换成**仍然存在**的 `ScrollBarThumbFillPointerOver`
+  (`#72000000` / 暗 `#8BFFFFFF`)⇒ 只有悬停才画得出来,恰好复现"默认隐藏、悬停才显示"。
+- 同批改名/删除的还有 `ScrollBarTrackBorderThemeThickness` → Fluent 2 叫
+  **`ScrollBarTrackThemeBorderThickness`**;`ScrollBarThumbFill` / `ScrollBarThumbFillRest` 两个
+  版本都**不存在**(别照着 WinUI 猜名字)。Fluent 2 自己滚动条静止滑块的实测填充是 `#72000000`。
+
+| 键 | Fluent 1 | Fluent 2 |
+|---|---|---|
+| `ScrollBarPanningThumbBackground` | `#FF7A7A7A` / `#FF858585` | **已删除** |
+| `ScrollBarThumbFillPointerOver` | `#66000000` / `#66FFFFFF` | `#72000000` / `#8BFFFFFF` |
+| `ScrollBarTrackFill` | `#FFE6E6E6` / `#FF1F1F1F` | `#FFF9F9F9` / `#FF2C2C2C` |
+| `ScrollBarTrackBorderThemeThickness` | `0` | 改名 `ScrollBarTrackThemeBorderThickness` |
+
+**修法**:静态填充不再引用可能被删的主题键,改由项目自己的键承载
+(`Styles/Foundation/Colors.axaml` 的 `ScrollBarThumbRest`:亮 `#72000000` / 暗 `#8BFFFFFF`,
+与 Fluent 2 自带滚动条同色)。**判据是"画出来没有",不是"键名对不对"** ——
+`TryFindResource` 一个不存在的键只是返回 false/静默 null,编译和 XAML 加载都不报错。
+
+回归线 `--scrollbar`(Headless):先按清单逐键 `TryFindResource(键, win.ActualThemeVariant)`,
+再断言 `ThumbVisual.Fill` 的 alpha>0、静止实宽 ~2.8px(12px 轨道 × 0.35)、悬停后 `IsExpanded`
+且实宽 8px、移开后收回。写探针时注意两点:
+
+- **`ScrollBar.IsExpanded` 不是样式驱动的**,是控件自己在 `OnPointerEntered` 里起
+  `ShowDelay`(默认 **0.5s**)定时器才置 true、`HideDelay`(默认 **2s**)后收回 ⇒
+  探针必须 `await Task.Delay(ShowDelay + 余量)`,只 `RunJobs()` 一次永远是 false;
+- 量"宽窄"要用 `TranslatePoint` 算**实际绘制宽度**(`RenderTransform` 不进 `Bounds`),
+  直接看 `Bounds.Width` 静止/展开都是 8px。
+
 **回退**
 
 三处 `App.axaml` 把 `<fluent2:Fluent2Theme />` 换回 `<FluentTheme />`(xmlns 可留可删),

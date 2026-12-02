@@ -1151,6 +1151,19 @@ public static class Program
             return;
         }
 
+        // 滚动条主题是否仍按项目设计(窄线常显 + 悬停展开),而不是 Fluent2 的"静止隐藏"
+        if (args.Length > 0 && args[0] == "--scrollbar")
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try { await ScrollBarThemeProbe.RunAsync(); }
+                catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; }
+                finally { Dispatcher.UIThread.InvokeShutdown(); }
+            });
+            Dispatcher.UIThread.MainLoop(CancellationToken.None);
+            return;
+        }
+
         // page-scroll 预留带不得外溢:页根纵向滚动条抬起 100,嵌套容器的横/纵条必须原样
         if (args.Length > 0 && args[0] == "--pagescroll")
         {

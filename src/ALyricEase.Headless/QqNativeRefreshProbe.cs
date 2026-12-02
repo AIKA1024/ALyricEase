@@ -1,4 +1,5 @@
 using System.Net;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using ALyricEase.Services.Auth;
@@ -196,6 +197,35 @@ internal static class QqNativeRefreshProbe
             Check(networkCookie.QQCookieRaw == networkBefore
                   && networkHandler.RefreshKeyCalls == 1 && networkHandler.RefreshCalls == 0,
                 "续签网络失败不会清除账号、不换通道也不逐请求重试");
+            var networkRetryAt = (DateTimeOffset)typeof(QQMusicApiClient)
+                .GetField("_nativeCredentialRefreshAt", PrivateInstance)!.GetValue(network)!;
+            Check((networkRetryAt - DateTimeOffset.UtcNow).TotalMinutes is > 3 and < 7,
+                "网络类失败 5 分钟后就重试（不是 30 分钟）");
+
+            // 取不到新 QIMEI 时退回本地旧指纹：整个续签不能被设备指纹这一环拖死
+            // （2026-12-02 校园网开机没网，GetQimei 5 秒超时 → 续签当场作废）。
+            var (qimei, qimeiCookie, qimeiHandler) = Create(root, 2, true, Now - 14401, staleDevice: true);
+            qimeiHandler.QimeiFailure = true;
+            await qimei.EnsureCredentialValidAsync();
+            Check(qimeiHandler.QimeiCalls == 1 && qimeiHandler.RefreshKeyCalls == 1
+                  && qimeiCookie.QQCookieRaw!.Contains("probe-new-key-1"),
+                "QIMEI 取不到时用旧指纹继续续签，不整单作废");
+
+            // 心跳：续签不再只挂在 QQ 请求上，到点自己会续
+            var (tick, tickCookie, tickHandler) = Create(root, 2, true, Now - 14401);
+            tickHandler.NetworkFailure = true;
+            await tick.TickRefreshAsync(default);
+            Check(tickHandler.RefreshKeyCalls == 1, "心跳到点主动续签（不依赖 QQ 请求）");
+            tickHandler.NetworkFailure = false;
+            SetField(tick, "_nativeCredentialRefreshAt", DateTimeOffset.UtcNow.AddSeconds(-1));
+            var tickBefore = tickCookie.QQCookieRaw;
+            await tick.TickRefreshAsync(default);
+            Check(tickCookie.QQCookieRaw != tickBefore && tickCookie.QQCookieRaw!.Contains("probe-new-key-"),
+                "网络恢复后下一次心跳续签成功");
+            var tickCallsAfterSuccess = tickHandler.RefreshCalls + tickHandler.RefreshKeyCalls;
+            await tick.TickRefreshAsync(default);
+            Check(tickHandler.RefreshCalls + tickHandler.RefreshKeyCalls == tickCallsAfterSuccess,
+                "刚续签过的心跳不会重复发请求");
 
             var (fresh, _, freshHandler) = Create(root, 2, true);
             await fresh.EnsureCredentialValidAsync();
@@ -347,9 +377,12 @@ internal static class QqNativeRefreshProbe
     }
 
     private static (QQMusicApiClient Api, CookieStore Cookie, RefreshHandler Handler) Create(
-        string root, int type, bool phone, long? createdAt = null, string refreshKey = "probe-refresh-key")
+        string root, int type, bool phone, long? createdAt = null, string refreshKey = "probe-refresh-key",
+        bool staleDevice = false)
     {
         var cookie = new CookieStore(Path.Combine(root, Guid.NewGuid().ToString("N"), "cookie.json"));
+        // 设备档案在 QrLoginService 构造时读盘，必须在 Attach 之前写好。
+        if (staleDevice) SeedStaleDevice(cookie);
         var api = new QQMusicApiClient(cookie, _logger);
         api.ApplyNativeCredential(new QQMusicQrCredential("123456789", InitialKey, type, "probe", "")
         {
@@ -378,6 +411,21 @@ internal static class QqNativeRefreshProbe
 
     private static void SetField(QQMusicApiClient api, string name, object value)
         => typeof(QQMusicApiClient).GetField(name, PrivateInstance)!.SetValue(api, value);
+
+    /// <summary>在探针的临时配置目录里放一份"三天前取的"设备指纹，
+    /// 用来验证取不到新 QIMEI 时会退回旧指纹。</summary>
+    private static void SeedStaleDevice(CookieStore cookie)
+    {
+        Directory.CreateDirectory(cookie.ConfigDirectory);
+        var savedAt = DateTimeOffset.UtcNow.AddDays(-3).ToString("O", CultureInfo.InvariantCulture);
+        File.WriteAllText(Path.Combine(cookie.ConfigDirectory, "qq-device.json"), $$"""
+            {"display":"probe","product":"probe","device":"probe","board":"probe","model":"probe",
+             "fingerprint":"probe","procVersion":"probe-perm","imei":"probe-imei","brand":"probe",
+             "androidId":"probeandroidid","openUdid":"probe-udid","osRelease":"12","sdk":31,
+             "qimei":"probe-old-q16","qimei36":"probe-old-q36-0123456789abcdefghi",
+             "qimeiSavedAt":"{{savedAt}}"}
+            """);
+    }
 
     private static async Task ExpectApiAsync(Func<Task> operation, int code)
     {
@@ -445,6 +493,9 @@ internal static class QqNativeRefreshProbe
         public bool GlobalError { get; set; }
         public string AuthorizationResponse { get; set; } = "missing";
         public bool NetworkFailure { get; set; }
+        /// <summary>取设备指纹(GetQimei)直接网络失败（模拟开机没网/校园网认证未完成）。</summary>
+        public bool QimeiFailure { get; set; }
+        public int QimeiCalls { get; private set; }
         public bool OmitCreateTime { get; set; }
         /// <summary>QQRefreshKey 一律返回 104400（模拟"这条通道不认移动端 refresh_key"）。</summary>
         public bool RejectRefreshKey { get; set; }
@@ -484,6 +535,8 @@ internal static class QqNativeRefreshProbe
             ct.ThrowIfCancellationRequested();
             if (request.RequestUri!.Host == "api.tencentmusic.com")
             {
+                QimeiCalls++;
+                if (QimeiFailure) throw new HttpRequestException("probe-qimei-offline https://example.invalid/");
                 if (FailureMethod == "GetQimei" && ErrorCode != 0)
                     return Response($"{{\"code\":0,\"data\":{{\"code\":{ErrorCode},\"data\":{{}}}}}}");
                 return Response("""{"data":{"data":{"q16":"probe-qimei16","q36":"probe-qimei36"}}}""");

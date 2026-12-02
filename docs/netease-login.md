@@ -129,8 +129,21 @@ musickey 寿命使用项目元数据键 `alyric_qq_key_expires_in`（秒），�
   `SetTimer(hwnd,1,14400000)`）；对本账号不可用时退回 `Login`，间隔 **6 小时**——Login 每次新建会话，
   不能按 4 小时跑，但也不能再放宽到 24 小时：2026-10-28 那把 key 00:16 签发、15:11 就被 `1000` 拒收
   （只活了约 15 小时），24 小时的续签点根本赶不上；此前那把活了 55 小时，说明寿命并不固定。
-  已过点则下次请求立刻续签；由 `EnsureCredentialValidAsync` 按需触发，不建后台定时器。
+  已过点则下次请求立刻续签；由 `EnsureCredentialValidAsync` 按需触发。
   每次校验都记 `KeyAgeHours`，用真实读数校准下一版间隔。
+- **后台心跳（2026-12-02 补）**：续签只挂在 QQ 业务请求上 ⇒ 长时间不用 QQ 时没有任何触发点。
+  12-02 12:04 启动即续签，卡在取 QIMEI 的 5 秒超时上；之后三小时只放网易云、零 QQ 请求，
+  30 分钟的重试点一次都没轮到，key 从 17.6h 一路老死。现在桌面端由 `App` 启动
+  `QQMusicApiClient.RunRefreshLoopAsync`（`PeriodicTimer` 每分钟一次，退出时取消）：
+  空闲时只有一次时间比较、不发请求；到点且不在冷却期才走 `EnsureCredentialValidAsync`。
+  心跳检查间隔 `RefreshTickInterval=1min`；Android 端暂未启动（生命周期不同，另议）。
+- **失败退避分两档**：网络类（`HttpRequestException` / 调用方未取消的 `OperationCanceledException`）
+  **5 分钟**后就重试（开机没网、校园网认证未完成、切网络都会自愈）；业务拒绝仍 30 分钟，
+  不拿服务端当靶子。
+- **QIMEI 取不到就用旧的**：`EnsureQimeiAsync` 在本地已有指纹但超过 24 小时、且刷新失败时，
+  退回旧指纹继续 —— QIMEI 只是设备标识，过期几天照样被接受，而"拿不到指纹"会让整个续签当场作废
+  （12-02 就是这一环：校验请求 8.2 秒才通，换到 `api.tencentmusic.com` 直接 5 秒超时）。
+  只有本地完全没有指纹时才真的失败。
 - **例行续签不消耗登录链**：`approaching-expiry` 路径只有"已知 QQRefreshKey 不可用"时才允许 Login 兜底；
   通道还有效时按 4 小时跑，绝不能每 4 小时烧一次登录会话。`40000` 会写进
   Cookie 元数据 `alyric_qq_refreshkey_unsupported=1`（换新登录时清除），重启后不再白试。
@@ -160,7 +173,8 @@ musickey 寿命使用项目元数据键 `alyric_qq_key_expires_in`（秒），�
 [提前刷新及重试](https://github.com/yakult-green-tea/qq-music-api/blob/HEAD/src/services/auth/sessionState.ts#L243)。
 
 回归线 `--qq-native-credential`（模拟响应、保存、重启恢复、刷新轮换、缺字段及旧格式兼容），不触网、不打印凭据值。
-续签回归线 `--qq-native-refresh`（QQRefreshKey 优先/40000 判定与持久化/6 小时节奏/1000 重试与原始码透传/失败退避/轮换/并发/换号和取消）。
+续签回归线 `--qq-native-refresh`（QQRefreshKey 优先/40000 判定与持久化/6 小时节奏/1000 重试与原始码透传/
+网络失败 5 分钟重试/QIMEI 失败退回旧指纹/心跳主动续签/失败退避/轮换/并发/换号和取消）。
 真机探针 `--qqrefreshkey`（需本机有效凭据）：只读校验 → 打一次 `QQRefreshKey`（绝对 `expired_in`）→
 失败再打相对秒数对照 → 成功按生产路径落盘。`--qqrefreshkey variants` 逐个改请求形状定位 `40000`；
 `--qqrefreshkey login` 走生产路径（QQRefreshKey 被拒后回落 Login）验证 Login 通道——**会真实消耗一次登录会话**，

@@ -44,8 +44,15 @@ public sealed class QQMusicApiClient : IMusicApi, IUserMusicApi
     /// （00:16 拿到、15:11 已被 1000 拒收），24 小时的续签点永远等不到。
     /// 6 小时让 key 年龄多数时间停在个位数小时；代价是一天最多 4 次 Login 会话。</summary>
     private static readonly TimeSpan NativeCredentialRefreshIntervalLogin = TimeSpan.FromHours(6);
-    /// <summary>续签失败后的重试间隔（同时用于已失效凭据的冷却）。</summary>
+    /// <summary>续签失败后的重试间隔（同时用于已失效凭据的冷却）。业务拒绝按这个节奏退避。</summary>
     private static readonly TimeSpan NativeCredentialRefreshRetry = TimeSpan.FromMinutes(30);
+
+    /// <summary>网络类失败（开机没网、校园网认证没完成、切网络）的快速重试间隔。
+    /// 这两类失败的恢复时间完全不同：网络几秒到几分钟就回来，业务拒绝则要等半小时。</summary>
+    private static readonly TimeSpan NativeCredentialRefreshRetryNetwork = TimeSpan.FromMinutes(5);
+
+    /// <summary>后台续签心跳的检查间隔：只是一次时间比较，不发请求、不占 UI 线程。</summary>
+    private static readonly TimeSpan RefreshTickInterval = TimeSpan.FromMinutes(1);
 
     /// <summary>QQRefreshKey 的"通道级拒绝"码：换相对/绝对 <c>expired_in</c>、换新 key 都回它，
     /// 与凭据是否新鲜无关（2026-10-28 用刚签发的手机号凭据实测得到）。
@@ -236,6 +243,16 @@ public sealed class QQMusicApiClient : IMusicApi, IUserMusicApi
         ScheduleNativeCredentialRefresh();
         _cookie.QQCookieRaw = rawCookie;
         _cookie.Save();
+        // 这条路径以前一句话都不记，凭据存档被谁、什么时候换掉完全查不出来
+        // （2026-12-02：cookie.json 在 15:15 被改写、key 创建时间=15:15:03，却没有 Login/续签日志、
+        // 也没写 qq-device.json ⇒ 只可能是这里）。以后至少能看到时间点与凭据形态。
+        _logger.LogInformation(
+            "QQ raw cookie stored. Uin={Uin} KeyCreatedAt={KeyCreatedAt} HasRefreshKey={HasRefreshKey} " +
+            "NativeMarker={NativeMarker} LoginType={LoginType}",
+            Auth.CookieStore.Mask(_uin), ExtractCookieValue(rawCookie, "psrf_musickey_createtime") ?? "(缺)",
+            ExtractCookieValue(rawCookie, "psrf_qqrefresh_key") is { Length: > 0 },
+            ExtractCookieValue(rawCookie, "alyric_native_login") ?? "(缺)",
+            ExtractCookieValue(rawCookie, "tmeLoginType") ?? "(缺)");
     }
 
     /// <summary>退出登录:清除本地持久化的 QQ Cookie。</summary>
@@ -434,10 +451,59 @@ public sealed class QQMusicApiClient : IMusicApi, IUserMusicApi
         catch (Exception ex) when (!ct.IsCancellationRequested && _authst == previousKey &&
                                    ex is ApiException or HttpRequestException or OperationCanceledException)
         {
+            // 网络类失败（开机没网、校园网认证尚未完成、切网络）几分钟内就会自愈，
+            // 5 分钟后再试；业务拒绝（40000/1000…）维持半小时，别把服务端当靶子。
+            // 2026-12-02：12:04 续签卡在取设备指纹的 5 秒超时上，之后三小时没有 QQ 请求，
+            // 30 分钟的重试点一次都没触发，key 就这么老死了。
+            if (ex is HttpRequestException or OperationCanceledException)
+                _nativeCredentialRefreshAt = DateTimeOffset.UtcNow + NativeCredentialRefreshRetryNetwork;
             // 刚通过服务端校验的旧 key 继续使用；刷新抖动不登出，也不逐请求重试。
             _logger.LogWarning(
                 "QQ early credential refresh deferred; using validated credentials. RetryAt={RetryAt} ErrorType={ErrorType} Code={Code}",
                 _nativeCredentialRefreshAt, ex.GetType().Name, (ex as ApiException)?.Code);
+        }
+    }
+
+    /// <summary>后台续签心跳：每分钟看一次，只在"真该续签且凭据还活着"时才发请求。
+    /// 续签本身是按需触发的（只挂在 QQ 业务请求上），QQ 长时间不用时没有任何触发点：
+    /// 2026-12-02 12:04 续签因开机没网失败，之后三小时只放网易云，重试机会为零 ⇒ key 老死。
+    /// 空闲时这里只有一次 <see cref="DateTimeOffset"/> 比较，不占 UI 线程、不发请求。</summary>
+    public async Task RunRefreshLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(RefreshTickInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+                await TickRefreshAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // 应用退出：静默结束。
+        }
+    }
+
+    /// <summary>心跳的单次执行体（internal 供 <c>--qq-native-refresh</c> 回归直接驱动）。</summary>
+    internal async Task TickRefreshAsync(CancellationToken ct)
+    {
+        if (!IsLoggedIn) return;
+        var now = DateTimeOffset.UtcNow;
+        if (now < _nativeCredentialRefreshAt) return;
+        // 已失效且刚失败过：冷却期内连校验请求也别发（冷却门反正会直接拒）。
+        if (_credentialRefreshRetryAt is { } retryAt && now < retryAt) return;
+        try
+        {
+            await EnsureCredentialValidAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // 失败本身已在 EnsureCredentialValidAsync / RefreshNativeCredentialIfDueAsync 里记过，
+            // 这里只留一行心跳级记录，避免日志噪音。
+            _logger.LogInformation("QQ background refresh tick failed. ErrorType={ErrorType} Code={Code}",
+                ex.GetType().Name, (ex as ApiException)?.Code);
         }
     }
 

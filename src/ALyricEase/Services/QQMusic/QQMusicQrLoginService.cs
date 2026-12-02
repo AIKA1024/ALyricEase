@@ -335,12 +335,25 @@ internal sealed class QQMusicQrLoginService : IDisposable
 
     private async Task EnsureQimeiAsync(CancellationToken ct)
     {
-        if (_device.Qimei is { Length: > 0 } && _device.Qimei36 is { Length: > 0 } &&
-            DateTimeOffset.UtcNow - _device.QimeiSavedAt < QimeiLifetime)
+        var hasCached = _device.Qimei is { Length: > 0 } && _device.Qimei36 is { Length: > 0 };
+        if (hasCached && DateTimeOffset.UtcNow - _device.QimeiSavedAt < QimeiLifetime)
             return;
 
-        await TraceProtocolAsync("trpc.tme_datasvr.qimeiproxy.QimeiProxy", "GetQimei",
-            () => FetchQimeiAsync(ct), ct).ConfigureAwait(false);
+        try
+        {
+            await TraceProtocolAsync("trpc.tme_datasvr.qimeiproxy.QimeiProxy", "GetQimei",
+                () => FetchQimeiAsync(ct), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (hasCached && !ct.IsCancellationRequested &&
+                                   ex is HttpRequestException or ApiException)
+        {
+            // 取不到新指纹就用旧的继续：QIMEI 只是设备标识，过期几天照样被服务端接受，
+            // 而"拿不到指纹"会让整个续签直接中止。2026-12-02 校园网开机没网时就是这样：
+            // 校验请求 8 秒才通、换到 api.tencentmusic.com 直接 5 秒超时，续签当场作废。
+            _logger.LogWarning(
+                "QQ QIMEI refresh failed; falling back to cached device id. ErrorType={ErrorType} Code={Code} SavedAt={SavedAt}",
+                ex.GetType().Name, (ex as ApiException)?.Code, _device.QimeiSavedAt);
+        }
     }
 
     private async Task<bool> FetchQimeiAsync(CancellationToken ct)

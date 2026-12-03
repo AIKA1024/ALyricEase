@@ -916,9 +916,11 @@ public sealed partial class PlaylistViewModel : ViewModelBase
     }
 
     /// <summary>进入页面时调用:恢复本地登录态(网易云拉资料,不阻塞 UI,失败静默),QQ 侧由 EnsureQqLoadedAsync 处理。</summary>
-    public async Task EnsureLibraryOverviewAsync()
+    /// <param name="forceCredentialCheck">用户主动刷新时为 true：即使内存里刚校验过，也让服务端重新确认
+    /// 一次 QQ 凭据并按需续签（"刷新"应当包含"顺便确认我还登录着"）。</param>
+    public async Task EnsureLibraryOverviewAsync(bool forceCredentialCheck = false)
     {
-        await Task.WhenAll(EnsureQqLoadedAsync(),
+        await Task.WhenAll(EnsureQqLoadedAsync(forceCredentialCheck),
             (!IsLoggedIn || _netEaseRestoredFromCache) && _cookie.MusicU is { Length: > 0 }
                 ? LoadProfileAndPlaylistsAsync() : Task.CompletedTask);
     }
@@ -942,14 +944,15 @@ public sealed partial class PlaylistViewModel : ViewModelBase
 
     /// <summary>恢复 QQ 登录态时先让服务端验证凭证；过期则由客户端最多刷新一次并持久化，
     /// 验证通过后才呈现已登录并拉取用户歌单。</summary>
-    public async Task EnsureQqLoadedAsync()
+    /// <param name="force">用户点了刷新：不做"内存里已验证过"的短路，强制与服务端对一次。</param>
+    public async Task EnsureQqLoadedAsync(bool force = false)
     {
         QqLibraryError = null;
-        if ((!IsQqLoggedIn || _qqRestoredFromCache) && _cookie.QQCookieRaw is { Length: > 0 })
+        if ((force || !IsQqLoggedIn || _qqRestoredFromCache) && _cookie.QQCookieRaw is { Length: > 0 })
         {
             try
             {
-                await _qqApi.EnsureCredentialValidAsync();
+                await _qqApi.EnsureCredentialValidAsync(force: force);
                 IsQqLoggedIn = true;
                 _qqRestoredFromCache = false;
             }

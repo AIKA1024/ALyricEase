@@ -115,7 +115,9 @@ public sealed partial class PersonalHomeViewModel : NavigationDetailViewModelBas
         ErrorMessage = null;
         try
         {
-            await _library.EnsureLibraryOverviewAsync();
+            // 刷新按钮顺带确认 QQ 登录：强制服务端校验一次，能续签就当场续，而不是等
+            // 下一个 QQ 业务请求才发现凭据已经失效（用户看不到"检查"，只看到"刷新"）。
+            await _library.EnsureLibraryOverviewAsync(forceCredentialCheck: force);
             if (force)
                 await Task.WhenAll(_library.ReloadNetEasePlaylistsAsync(), _library.ReloadQqPlaylistsAsync());
             await Account.RefreshAsync();

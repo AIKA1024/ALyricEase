@@ -131,12 +131,13 @@ musickey 寿命使用项目元数据键 `alyric_qq_key_expires_in`（秒），�
   （只活了约 15 小时），24 小时的续签点根本赶不上；此前那把活了 55 小时，说明寿命并不固定。
   已过点则下次请求立刻续签；由 `EnsureCredentialValidAsync` 按需触发。
   每次校验都记 `KeyAgeHours`，用真实读数校准下一版间隔。
-- **后台心跳（2026-12-02 补）**：续签只挂在 QQ 业务请求上 ⇒ 长时间不用 QQ 时没有任何触发点。
-  12-02 12:04 启动即续签，卡在取 QIMEI 的 5 秒超时上；之后三小时只放网易云、零 QQ 请求，
-  30 分钟的重试点一次都没轮到，key 从 17.6h 一路老死。现在桌面端由 `App` 启动
-  `QQMusicApiClient.RunRefreshLoopAsync`（`PeriodicTimer` 每分钟一次，退出时取消）：
-  空闲时只有一次时间比较、不发请求；到点且不在冷却期才走 `EnsureCredentialValidAsync`。
-  心跳检查间隔 `RefreshTickInterval=1min`；Android 端暂未启动（生命周期不同，另议）。
+- **触发方式（2026-12-03 定稿）**：不常驻定时器、不挂窗口事件，只有三个入口：
+  启动恢复登录、任意 QQ 业务请求、个人主页刷新按钮（`force: true`）。
+  12-02 12:04 那次续签失败之所以拖到 key 老死，是因为之后三小时零 QQ 请求 —— 现在只要用户
+  再碰一次 QQ（点歌单、搜索、刷新）就会走 `EnsureCredentialValidAsync` 重试。
+  代价：应用挂着不动、完全不碰 QQ 时不会续签，超过续签间隔后 key 仍可能老死，回来需重新登录。
+- **手动刷新**：个人主页刷新让 QQ 侧走 `EnsureCredentialValidAsync(force: true)`，跳过
+  "刚校验过"的缓存，强制与服务端确认一次并按需续签；与启动/业务请求是同一个函数，不是第二套逻辑。
 - **失败退避分两档**：网络类（`HttpRequestException` / 调用方未取消的 `OperationCanceledException`）
   **5 分钟**后就重试（开机没网、校园网认证未完成、切网络都会自愈）；业务拒绝仍 30 分钟，
   不拿服务端当靶子。
@@ -174,7 +175,7 @@ musickey 寿命使用项目元数据键 `alyric_qq_key_expires_in`（秒），�
 
 回归线 `--qq-native-credential`（模拟响应、保存、重启恢复、刷新轮换、缺字段及旧格式兼容），不触网、不打印凭据值。
 续签回归线 `--qq-native-refresh`（QQRefreshKey 优先/40000 判定与持久化/6 小时节奏/1000 重试与原始码透传/
-网络失败 5 分钟重试/QIMEI 失败退回旧指纹/心跳主动续签/失败退避/轮换/并发/换号和取消）。
+网络失败 5 分钟重试/QIMEI 失败退回旧指纹/到点业务请求续签与退避恢复/刷新按钮 force 校验/失败退避/轮换/并发/换号和取消）。
 真机探针 `--qqrefreshkey`（需本机有效凭据）：只读校验 → 打一次 `QQRefreshKey`（绝对 `expired_in`）→
 失败再打相对秒数对照 → 成功按生产路径落盘。`--qqrefreshkey variants` 逐个改请求形状定位 `40000`；
 `--qqrefreshkey login` 走生产路径（QQRefreshKey 被拒后回落 Login）验证 Login 通道——**会真实消耗一次登录会话**，

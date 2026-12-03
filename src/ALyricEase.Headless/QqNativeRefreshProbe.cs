@@ -211,25 +211,37 @@ internal static class QqNativeRefreshProbe
                   && qimeiCookie.QQCookieRaw!.Contains("probe-new-key-1"),
                 "QIMEI 取不到时用旧指纹继续续签，不整单作废");
 
-            // 心跳：续签不再只挂在 QQ 请求上，到点自己会续
+            // 到点后的续签由业务请求驱动（EnsureCredentialValidAsync），不依赖独立的心跳/事件
             var (tick, tickCookie, tickHandler) = Create(root, 2, true, Now - 14401);
             tickHandler.NetworkFailure = true;
-            await tick.TickRefreshAsync(default);
-            Check(tickHandler.RefreshKeyCalls == 1, "心跳到点主动续签（不依赖 QQ 请求）");
+            await tick.EnsureCredentialValidAsync();
+            Check(tickHandler.RefreshKeyCalls == 1, "到点的业务请求会主动续签");
             tickHandler.NetworkFailure = false;
             SetField(tick, "_nativeCredentialRefreshAt", DateTimeOffset.UtcNow.AddSeconds(-1));
             var tickBefore = tickCookie.QQCookieRaw;
-            await tick.TickRefreshAsync(default);
+            await tick.EnsureCredentialValidAsync();
             Check(tickCookie.QQCookieRaw != tickBefore && tickCookie.QQCookieRaw!.Contains("probe-new-key-"),
-                "网络恢复后下一次心跳续签成功");
+                "网络恢复后下一次业务请求续签成功");
             var tickCallsAfterSuccess = tickHandler.RefreshCalls + tickHandler.RefreshKeyCalls;
-            await tick.TickRefreshAsync(default);
+            await tick.EnsureCredentialValidAsync();
             Check(tickHandler.RefreshCalls + tickHandler.RefreshKeyCalls == tickCallsAfterSuccess,
-                "刚续签过的心跳不会重复发请求");
+                "刚续签过的业务请求不会重复发请求");
 
             var (fresh, _, freshHandler) = Create(root, 2, true);
             await fresh.EnsureCredentialValidAsync();
             Check(freshHandler.RefreshKeyCalls == 0 && freshHandler.RefreshCalls == 0, "刚签发的 key 不刷新");
+
+            // 刷新按钮：force 时忽略"刚校验过"的缓存，真的向服务端确认一次
+            var validatedCalls = freshHandler.ValidationCalls;
+            await fresh.EnsureCredentialValidAsync();
+            Check(freshHandler.ValidationCalls == validatedCalls,
+                "普通调用命中校验缓存，不重复问服务端");
+            await fresh.EnsureCredentialValidAsync(force: true);
+            Check(freshHandler.ValidationCalls == validatedCalls + 1,
+                "force 时忽略校验缓存，重新确认一次凭据");
+            await fresh.EnsureCredentialValidAsync(force: true);
+            Check(freshHandler.ValidationCalls == validatedCalls + 2 && freshHandler.RefreshKeyCalls == 0,
+                "force 只是重新校验，未到续签点仍不刷新");
             var (young, _, youngHandler) = Create(root, 2, true, Now - 3600);
             await young.EnsureCredentialValidAsync();
             Check(youngHandler.RefreshKeyCalls == 0, "key 才 1 小时不刷新（4 小时节奏）");
@@ -505,6 +517,8 @@ internal static class QqNativeRefreshProbe
         public int FailRefreshKeyTimes { get; set; }
         public int RefreshCalls { get; private set; }
         public int RefreshKeyCalls { get; private set; }
+        /// <summary>凭据校验（GetLoginUserInfo）次数，用于"force 才重新校验"的断言。</summary>
+        public int ValidationCalls { get; private set; }
         public JsonElement RefreshRequest { get; private set; }
         public JsonElement RefreshKeyRequest { get; private set; }
         public JsonElement LastParam { get; private set; }
@@ -551,6 +565,7 @@ internal static class QqNativeRefreshProbe
                         return Response($"{{\"code\":0,\"req_0\":{{\"code\":{ErrorCode}}}}}");
                     return Response("""{"code":0,"req_0":{"code":0,"data":{"session":{"uid":"probe-session-uid","sid":"probe-session-sid"}}}}""");
                 case "GetLoginUserInfo":
+                    ValidationCalls++;
                     var key = doc.RootElement.GetProperty("comm").GetProperty("authst").GetString()!;
                     return ExpiredKeys.Contains(key)
                         ? Response($"{{\"code\":0,\"req_0\":{{\"code\":{ExpiredCode}}}}}")

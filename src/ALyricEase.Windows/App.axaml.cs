@@ -12,7 +12,6 @@ using ALyricEase.Services.Smtc;
 using ALyricEase.Services.Taskbar;
 using ALyricEase.ViewModels;
 using ALyricEase.Infrastructure.Logging;
-using ALyricEase.Services.QQMusic;
 using Microsoft.Extensions.Logging;
 
 namespace ALyricEase;
@@ -23,8 +22,6 @@ public partial class App : Application
   private HotkeyService? _hotkeys;
   private DesktopLyricController? _desktopLyrics;
   private Win32GlobalHotkeyRegistrar? _globalHotkeys;
-  /// <summary>QQ 凭据续签心跳的退出开关（空闲时只是每分钟一次时间比较）。</summary>
-  private System.Threading.CancellationTokenSource? _qqRefreshLoop;
 
   /// <summary>快捷键分发:焦点元素决定是否让位(文本框里不抢空格/Ctrl+←)。</summary>
   private void OnHotkeyKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
@@ -52,7 +49,6 @@ public partial class App : Application
       desktop.Exit += (_, _) => _desktopLifecycle?.Dispose();
       desktop.Exit += (_, _) => _desktopLyrics?.Dispose();
       desktop.Exit += (_, _) => _globalHotkeys?.Dispose();
-      desktop.Exit += (_, _) => _qqRefreshLoop?.Cancel();
 
       // 主窗口本身秒开:内部先显示启动画面(标题栏+图标+合成线程旋转指示),
       // 重内容壳层(MainWindowShell)在其首帧后由 MainWindow 自行挂载并原地收起启动画面。
@@ -115,11 +111,6 @@ public partial class App : Application
 
       // 后台恢复登录态(已存 MUSIC_U 则拉资料+歌单),不阻塞 UI
       _ = RestoreLoginAsync();
-
-      // QQ 原生凭据续签心跳:续签只挂在 QQ 业务请求上,长时间不用 QQ 就再也没有触发点
-      // （2026-12-02 12:04 续签失败后三小时没一次 QQ 请求，key 直接老死）。空闲时零请求。
-      _qqRefreshLoop = new System.Threading.CancellationTokenSource();
-      _ = ServiceLocator.Get<QQMusicApiClient>().RunRefreshLoopAsync(_qqRefreshLoop.Token);
     }
 
     base.OnFrameworkInitializationCompleted();

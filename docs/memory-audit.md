@@ -128,7 +128,7 @@ adb logcat -d -s ALyricEaseProbe:I
 
 | 项 | 上限 | 硬约束 | 按平台区分 |
 |---|---|---|---|
-| `BoundedImageMemoryCache` | 桌面 64MB / 512 项；Android 12~48MB | 是（全部被租约持有时允许临时超限） | **是** |
+| `BoundedImageMemoryCache` | 桌面 24MB / 512 项；Android 12~48MB | 是（全部被租约持有时允许临时超限） | **是** |
 | `CoverLoader` | 桌面 16MB / 128 项；Android ≥4MB | **否**（只摘引用，实际占用可超） | **是** |
 | `SnapshotMemoryCache<PlaylistPageCacheData>` | 32 页 | 是 | 否 |
 | `SnapshotMemoryCache<DetailPageCacheData>` | 32 页 | 是 | 否 |
@@ -151,11 +151,12 @@ Windows 与 Android 走同一套（`Program.cs:98` / `Android/App.axaml.cs:98` �
 
 **实际做法（两轮，第二轮的结论见下面"输入选错"）**
 
-新增 `Infrastructure/ImageMemoryBudget.cs` 作预算唯一来源。桌面维持 64MB/512 项 + 16MB/128 项；
+新增 `Infrastructure/ImageMemoryBudget.cs` 作预算唯一来源。桌面当时维持 64MB/512 项 + 16MB/128 项
+（**2026-12-02 起租约缓存降为 24MB**，配合主页卡片虚拟化；当前值见 §一）；
 Android 取**堆上限 / 4** 夹在 [12MB, 48MB]，条目数按 192KB/张折算并夹在 [48, 512]；
 直接缓存按租约预算的 1/4（≥4MB）。两处调用点改为读该类的静态属性。
 `--image-lifetime` 探针启动时打印 `ImageMemoryBudget.Describe()` 供核对。
-桌面实测生效值：`lease=64MB/512items direct=16MB/128items platform=desktop`（无 `heapLimit` 后缀，符合预期）。
+桌面实测生效值（2026-09-16，当时租约预算 64MB）：`lease=64MB/512items direct=16MB/128items platform=desktop`（无 `heapLimit` 后缀，符合预期）。
 
 **⚠️ 第一轮实测暴露了输入选错（已修）**
 
@@ -400,28 +401,39 @@ GC 懒回收"形成的阶梯式水位，不是泄漏。
 ⚠ 进程名是 `ALyricEase.Windows`（产物在 `src\ALyricEase.Windows\bin\Debug\net11.0-windows10.0.19041.0\`），
 默认参数用通配符 `ALyricEase*` 兼容。
 
-## 六、个人主页封面内存治理（2026-10-08）
+## 六、个人主页封面内存治理（2026-10-08，2026-12-02 补修）
 
 用户问"PersonalHomeView 内存高，请求的图片大小是否合理"。复核结论：**DecodeSize=360 本身合理**
-（显示框 ~276×164@100% DPI），真正的两条放大器是 taste 区复用大图 + 非虚拟化 × 租约不可淘汰：
+（显示框 ~276×164@100% DPI），当时的两条放大器是 taste 区复用大图 + 非虚拟化 × 租约不可淘汰
+（第 1 条已于 2026-12-02 修掉，见下方表格末行）：
 
-1. **租约无上界**（主因）：非虚拟化 `ItemsControl+UniformGrid` 让全部卡片 `Image` 常驻可视树，
-   每张解码封面（网易云 360²=0.5MB、QQ 向上取档 500²=1MB）的租约永不释放；
+1. **租约无上界**（主因，2026-12-02 已修）：当时是非虚拟化 `ItemsControl+UniformGrid`，全部卡片 `Image`
+   常驻可视树，每张解码封面（网易云 360²=0.5MB、QQ 向上取档 500²=1MB）的租约永不释放；
    `BoundedImageMemoryCache.TrimLocked` 对"全部在租"**明确允许临时超限**（cs:264）⇒
-   64MB 预算失效，占用随歌单数线性涨。300 个歌单 ≈ 150~300MB 纯解码图。
+   当时 64MB 的预算失效，占用随歌单数线性涨。300 个歌单 ≈ 150~300MB 纯解码图。
+   ⇒ 现在卡片按行分块虚拟化，屏外卡片不实化、也就不持租约，"全部在租"的规模被压到一屏。
 2. **taste 小卡（72px）复用 360 解码**：25× 像素浪费。
 
-处置（三项实施，其中第 2 项**应用户要求撤回**）：
+处置（2026-10-08 三项，其中第 2 项**应用户要求撤回**；2026-12-02 追加虚拟化）：
 
 | 项 | 做法 | 状态 |
 |---|---|---|
 | taste/窄屏小图 | 模板里 `DecodeSize=360` 局部值移除，改由样式供给：默认 360 / `ItemsControl.taste` 内 **144** / `max-width:500` 单列 **128**。`ManagedCoverImage.DecodeSize` 注册默认值 100→**360** 兜底"Source 绑定早于样式应用"的瞬态请求（其余使用点都显式设值，不受影响）。⚠ 同优先级后声明者生效：taste 覆盖必须写在基础规则之后 | ✅ 保留 |
 | 分页实化 | 创建/收藏两段全量数据存 source 列表，可见集合每段先实化 12 个（4/3/2/1 列都整除），段尾"显示更多"按钮按 `HasMore*` 显隐 | ❌ **撤回**（2026-10-08）：用户确认全量显示下内存与滚动占用可接受，按钮交互不要 |
 | QQ 取档 | `SnapQqSize`：仍取 ≥ 目标的最小档，但**超档 >25%（面积 +56%）且低档 ≥ 目标 80%** 时取低一档。现存所有调用点里只有 360→300 一档变化（500²→300²），400/640/96/128 等因恰在 1.25× 内行为不变；顺带修掉旧代码目标超过 1500 档时 `FirstOrDefault` 返回 0（`R0x0M000` 会 404）的问题 | ✅ 保留 |
+| 卡片虚拟化 | `Controls/CardGrid`（原 `AlbumGrid`）：卡片按 `ColumnsPerRow` 切成行，行容器用纵向 `VirtualizingStackPanel`，只实例化视口附近的行；列数按 212px/卡 随控件宽度自适应。个人主页创建/收藏歌单与用户页 `hcards` 改用它；收藏歌单页、关系列表是给 `ItemsControl` 直接补 `VirtualizingStackPanel`。行内间距由容器 `Margin` 提供（虚拟化面板不支持 `Spacing`） | ✅ 保留（2026-12-02，`2b3602e`） |
 
 落地后的用户实测反馈：内存下降，**滚动 GPU 也下降**（未量化；机制见 `perf-notes.md` §十补注 ——
 真实资料库量程内内容仍计费，与夹具"封面只值 +0.13%"不矛盾）。
 回归：`--personal-home` 断言（taste 144/常规 360 的样式供给、窄屏无 360）全部通过。
-已知残留：非虚拟化本身没动——卡片数量多时可视树节点数、首帧布局成本与"清空重建"分配仍在；
-若资料库大到不可接受，做按列分组虚拟化（参考 `SongGridView` 横向虚拟化），**别再做按钮分页**（用户已否）。
+
+已知残留（2026-10-08，**已作废**）：非虚拟化本身没动——卡片数量多时可视树节点数、首帧布局成本与
+"清空重建"分配仍在；若资料库大到不可接受，做按列分组虚拟化（参考 `SongGridView` 横向虚拟化）。
+
+**2026-12-02 已修**（`2b3602e`）：卡片改为 `CardGrid` 分块虚拟化，同批把桌面租约缓存
+64MB → 24MB（`ImageMemoryBudget.DesktopLeaseBytes`），"屏上租约"被压到一屏。
+功能回归已跑：`--personal-home` **全 PASS**（含 `CardGrid` 大图/列表互斥、离开重挂后滚动位置恢复、
+筛选与账号状态），但该探针只验功能与布局、**不产出内存读数** —— 上面那条"实测反馈"仍是
+2026-10-08 的结果；这版的量级要 `--memloop-real` 才有。
+取舍不变：**别再做按钮分页**（用户已否），数据全量显示、只虚拟化渲染。
 

@@ -41,7 +41,7 @@ public static class NetEasePlaylistFillProbe
 
         // 3) 复刻 PlaylistViewModel 的补页:fillTo=200(应用首屏行为),逐批 100
         var known = overview.PrefixTracks.Where(s => s.Id != 0).ToDictionary(s => s.Id);
-        var trackIds = overview.TrackIds;
+        var trackIds = overview.TrackIds.ToList();
         var materialized = 0;
         while (materialized < trackIds.Count && known.ContainsKey(trackIds[materialized]))
             materialized++;
@@ -61,26 +61,35 @@ public static class NetEasePlaylistFillProbe
                 if (slice.Count == 0) break;
                 var swBatch = Stopwatch.StartNew();
                 System.Collections.Generic.List<ALyricEase.Models.Song> songs;
+                var fetched = false;
                 try
                 {
                     songs = await api.GetSongsByIdsAsync(slice);
+                    fetched = true;
                 }
                 catch (ApiException ex) when (ex.Code == NetEaseApiClient.ThrottledCode)
                 {
                     Console.WriteLine($"[{tag}] 批#{batch}: 限速(405), 按空批退避");
                     songs = [];
                 }
+                var before = materialized;
                 foreach (var s in songs.Where(s => s.Id != 0)) known[s.Id] = s;
+                // 与 PlaylistViewModel 同款:成功响应缺条目 ⇒ 服务端已没有这些歌,从 trackIds 摘掉。
+                var dropped = fetched
+                    ? ALyricEase.ViewModels.PlaylistViewModel.DropUnresolvedTrackIds(
+                        trackIds, materialized, slice, songs)
+                    : 0;
                 while (materialized < trackIds.Count && known.ContainsKey(trackIds[materialized]))
                     materialized++;
-                Console.WriteLine($"[{tag}] 批#{batch}: 请求 {slice.Count} 个 id → 返回 {songs.Count} 首, " +
-                                  $"推进到 {materialized}, 批耗时={swBatch.ElapsedMilliseconds}ms");
+                Console.WriteLine($"[{tag}] 批#{batch}: 请求 {slice.Count} 个 id → 返回 {songs.Count} 首" +
+                                  (dropped > 0 ? $", 摘掉 {dropped} 个失效 id" : "") +
+                                  $", 推进到 {materialized}/{trackIds.Count}, 批耗时={swBatch.ElapsedMilliseconds}ms");
                 // 与 PlaylistViewModel 同款保护:整批无推进(限速 405/失效 id)退避一次,连续两次无推进则停
-                if (songs.Count == 0)
+                if (materialized == before && dropped == 0)
                 {
                     if (++emptyStreak >= 2)
                     {
-                        Console.WriteLine($"[{tag}] 连续 {emptyStreak} 批无返回(限速/失效),停止");
+                        Console.WriteLine($"[{tag}] 连续 {emptyStreak} 批无推进(限速),停止");
                         break;
                     }
                     await Task.Delay(1500);
@@ -93,8 +102,14 @@ public static class NetEasePlaylistFillProbe
         await FillAsync(200, "fill200");
         // 4) 更大的补页量(滚动场景),观察是否有递增变慢(限速/风控)
         await FillAsync(Math.Min(trackIds.Count, 1000), "fill1000");
+        await FillAsync(trackIds.Count, "fillAll");
 
-        Console.WriteLine($"[nefill] 总耗时 {total.ElapsedMilliseconds}ms");
+        Console.WriteLine($"[nefill] 总耗时 {total.ElapsedMilliseconds}ms, 最终 {materialized}/{trackIds.Count} 首");
+        if (materialized < trackIds.Count)
+        {
+            Console.WriteLine("[nefill][FAIL] 歌单没有完整物化(失效 id 又卡住了游标)");
+            return 1;
+        }
         return 0;
     }
 }

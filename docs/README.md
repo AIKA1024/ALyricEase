@@ -44,6 +44,7 @@
 | QQ 歌手页专辑不是最新 / 最新专辑要滚很久才出现 / 横向区只有 30 张 / **专辑内曲目乱序** | [qq-artist-albums.md](qq-artist-albums.md)(`GetAlbumList` 的 `order=0` 才是时间倒序,1 会把最新十几张甩到末尾;专辑曲目要按 `songInfo.index_album` 排,`songList` 原序是乱的;`--qq-albums` / `--album-card`) |
 | QQ 音乐有没有私人FM / 私人FM 怎么在两源间轮换 | [qq-personal-fm.md](qq-personal-fm.md)(猜你喜欢电台 id 99;私人FM 逐首交替网易云↔QQ,补货阈值 ≤1 首;`--qq-fm` / `--fm-mix`) |
 | QQ 歌单只显示开头几百首 / **滑到底不加载剩下的歌** | [qq-playlist-paging.md](qq-playlist-paging.md)(`song_begin` 是**原始下标**,服务端剔失效条目会让首页只回 295/300 条 —— 旧判据"本页条数==pageSize"就此判成到底;`--qq-pl-paging` / `--qqpage`) |
+| 网易云歌单只出前一百多首 / 筛选后滚到底**反复请求同一批歌** | [qq-playlist-paging.md](qq-playlist-paging.md) 文末「网易云同款坑:trackIds 里的失效 id 会卡死物化游标」(`--nefill`;服务端合法不回某些 id ⇒ 游标必须挪过去) |
 | 歌单筛选框一输入就显示"未将对象引用设置到对象的实例" | [avalonia-tips.md](avalonia-tips.md)「筛选框一输入就显示…」(曲目名可能为 null,`Contains` 必须判空;`--collection-filter`) |
 | 要加或改图标码位 | [icon-fonts.md](icon-fonts.md) |
 | 登录相关(代理登录 / MUSIC_U / eapi 两种格式) | [netease-login.md](netease-login.md) |

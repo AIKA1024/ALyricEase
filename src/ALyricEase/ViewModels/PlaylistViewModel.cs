@@ -2774,7 +2774,10 @@ public sealed partial class PlaylistViewModel : ViewModelBase
                     await Task.Delay(50, ct);
 
                 if (!Filters.IsActive || !IsCurrentLoad(generation, ct)) break;
-                var before = _allTrackRows.Count;
+                // 进度看两个游标:网易云失效 id 那一批行数不涨但 _materialized 在前进;
+                // 聚合/QQ 只涨行数、不动 _materialized。任一前进都说明这批还有用。
+                var beforeCursor = _materialized;
+                var beforeRows = _allTrackRows.Count;
 
                 if (IsAggregate)
                 {
@@ -2794,7 +2797,7 @@ public sealed partial class PlaylistViewModel : ViewModelBase
                     await LoadMoreAsync(target, generation, ct);
                 }
 
-                if (_allTrackRows.Count == before) break;
+                if (_materialized == beforeCursor && _allTrackRows.Count == beforeRows) break;
             }
         }
         catch (OperationCanceledException)
@@ -2832,9 +2835,11 @@ public sealed partial class PlaylistViewModel : ViewModelBase
                 if (slice.Count > 0)
                 {
                     List<Song> songs;
+                    var fetched = false;
                     try
                     {
                         songs = await _api.GetSongsByIdsAsync(slice, ct);
+                        fetched = true;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -2847,6 +2852,12 @@ public sealed partial class PlaylistViewModel : ViewModelBase
                     if (!IsCurrentLoad(generation, ct)) return;
                     foreach (var s in songs)
                         if (s.Id != 0) _known[s.Id] = s;
+                    // ⚠ 只有"请求成功但少回了条目"才说明这些 id 在服务端已经没有了(删除/彻底下架)。
+                    // 不把游标挪过它们,AppendKnownTracks 会永久停在第一个空洞上:后面 100 首其实都
+                    // 已经拿回来了却一行都不上屏,而且每次滚动/筛选都在重拉同一批 id(实测 1119 首的
+                    // "我喜欢的音乐"卡在 148 首,反复请求 3 个失效 id)。网络/限速失败不会走到这里。
+                    if (fetched)
+                        DropUnresolvedTrackIds(_trackIds, _materialized, slice, songs);
                 }
 
                 var before = _materialized;
@@ -2918,6 +2929,26 @@ public sealed partial class PlaylistViewModel : ViewModelBase
         RefreshVisibleTracks();
         _materialized = songs.Count;
         return true;
+    }
+
+    /// <summary>把服务端成功响应里没返回的 id 从 trackIds 的游标段摘掉。
+    /// <para>⚠ 只在"请求成功但条目变少"时调用:网络/限速失败不代表歌没了,那批 id 要留着下次重试。
+    /// 只动 <paramref name="fromIndex"/> 及其之后 —— 之前已物化的行与它们绑定的队列下标都不会移位。</para></summary>
+    /// <returns>摘掉的 id 数。</returns>
+    internal static int DropUnresolvedTrackIds(
+        List<long> trackIds, int fromIndex, IReadOnlyList<long> requested, IReadOnlyList<Song> returned)
+    {
+        var requestedSet = new HashSet<long>(requested);
+        var returnedSet = new HashSet<long>(returned.Select(song => song.Id).Where(id => id != 0));
+        var removed = 0;
+        for (var i = trackIds.Count - 1; i >= fromIndex; i--)
+        {
+            var id = trackIds[i];
+            if (!requestedSet.Contains(id) || returnedSet.Contains(id)) continue;
+            trackIds.RemoveAt(i);
+            removed++;
+        }
+        return removed;
     }
 
     /// <summary>把 trackIds 里连续已解析的曲目物化成列表项。

@@ -189,6 +189,23 @@
 4. 首次接入注意:现有用户(绿色版/手动安装)不经 `vpk` 安装的话 `IsInstalled=false`,
    检查更新按钮不出现;**从 vpk 打的 Setup.exe 装出来的才有自更新能力**。
 
+### 3.1 同版本重发(2026-12-04 第二次做,记一遍踩过的)
+
+用户说"把这些修复带上重新发布 X"时,版本号不涨、直接原地替换。代价要先讲清楚:
+**已经装了同一个版本的客户端不会收到更新提示**(Velopack 比版本号),只能手动下载。
+
+1. 本地 `Releases/` 里**先把同版本的旧包移走**(不是删),否则 `vpk pack -v 同版本` 会拿它当基线,
+   去生成 `0.0.26 -> 0.0.26` 的 delta。移走后仍按上一版(`0.0.25 -> 0.0.26`)生成。
+2. tag 要改指到新提交:`PATCH /git/refs/tags/<版本>` body `{"sha":"<新提交>","force":true}`
+   (只 `PATCH` release 不会动 tag,release 的 `target_commitish` 也只是分支名)。
+3. release body 直接 `PATCH /releases/<id>` 覆盖。
+4. **资产必须先 DELETE 再传**:上传接口对已存在的同名资产回 `422 already_exists`
+   (POST 不覆盖,`?clobber` 是别的工具的参数)。8 个删完、确认 `remaining=0`,再逐个上传。
+5. 坑:把 `python -c 'for ...: print(id)'` 的结果塞进 `for id in $ids` 时**必须 `tr -d '\r'`**——
+   Windows 下 python 输出 CRLF,`\r` 会跟着进 URL,curl 回
+   `(3) URL rejected: Malformed input to a URL function`,而循环里最后一个 id 恰好没有 `\r`
+   ⇒ 表现成"只删掉一个",后面 7 个上传全撞 422。
+
 ## 三、验证清单(下次发布时过一遍)
 
 - [ ] `python scripts/subset-icons.py --check` 通过(75/75);改过 `Icons.axaml` 或图标字面量时

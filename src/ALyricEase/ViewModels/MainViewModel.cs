@@ -1012,6 +1012,12 @@ public sealed partial class MainViewModel : ViewModelBase
     private async Task OpenArtistAsync(long? artistId)
     {
         if (artistId is null or 0) return;
+        // ⚠ 覆盖层只在 ActivePage 变化时自动收起(见 OnActivePageChanging)。同页导航 —— 例如在
+        // 歌手页打开播放详情页、从"表演者"里再点同一位 —— 页面键不变,收起只能放在命令入口,
+        // 否则整个动作看起来"点了没反应"。
+        ShowNowPlaying = false;
+        // 已经停在这位歌手的页面上:只收覆盖层,不重拉(见 ArtistViewModel.IsShowing)。
+        if (Artist.IsShowing(artistId.Value)) return;
         PreserveDetailBeforeReplacement("Artist", Artist.HasRetainedPageData);
         ActivePage = "Artist";
         try { await Artist.LoadAsync(artistId.Value); }
@@ -1064,6 +1070,9 @@ public sealed partial class MainViewModel : ViewModelBase
     private async Task OpenQqArtistAsync(string? singerMid)
     {
         if (string.IsNullOrEmpty(singerMid)) return;
+        // 同 OpenArtistAsync:同页导航不会触发 ActivePage 变化,覆盖层得在这里收。
+        ShowNowPlaying = false;
+        if (Artist.IsShowingQq(singerMid)) return;
         PreserveDetailBeforeReplacement("Artist", Artist.HasRetainedPageData);
         ActivePage = "Artist";
         try { await Artist.LoadQqAsync(singerMid); }
@@ -1075,6 +1084,9 @@ public sealed partial class MainViewModel : ViewModelBase
     private async Task OpenAlbumAsync(long? albumId)
     {
         if (albumId is null or 0) return;
+        // 同 OpenArtistAsync:从正在播放页点"专辑"可能点的就是当前这张。
+        ShowNowPlaying = false;
+        if (Album.IsShowing(albumId.Value)) return;
         PreserveDetailBeforeReplacement("Album", Album.HasRetainedPageData);
         ActivePage = "Album";
         try { await Album.LoadAsync(albumId.Value); }
@@ -1086,6 +1098,8 @@ public sealed partial class MainViewModel : ViewModelBase
     private async Task OpenQqAlbumAsync(string? albumMid)
     {
         if (string.IsNullOrEmpty(albumMid)) return;
+        ShowNowPlaying = false;
+        if (Album.IsShowingQq(albumMid)) return;
         PreserveDetailBeforeReplacement("Album", Album.HasRetainedPageData);
         ActivePage = "Album";
         try { await Album.LoadQqAsync(albumMid); }

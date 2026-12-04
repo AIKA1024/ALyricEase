@@ -444,6 +444,33 @@ AppShell 里把首页模板换成了它。
 但现在的解法更彻底:**让这条路径不存在**。另外注意"等 GCD 排队的锁"和"等 I/O"是同一类问题,
 只有分阶段计量才分得清是哪一个(见下方 `--pl-return-real` 的用法)。
 
+## 正在播放覆盖层收不起来:同页导航不会触发 ActivePage 变化
+
+**症状**:在歌手页打开播放详情页 → 右上"更多"→ 表演者 → 点回**当前这位**歌手,整个动作
+看起来没反应(详情页不收起)。换成点另一位歌手就正常。
+
+**根因**:覆盖层的收起只挂在 `MainViewModel.OnActivePageChanging` 里的 `ShowNowPlaying = false`
+(当时的设计假设是"所有导航路径都汇于 ActivePage 变化")。同页导航——`ActivePage` 本来就是
+`"Artist"`,再打开同一位歌手——**页面键不变,钩子不触发**。附带第二个问题:`OpenArtistAsync`
+还会照常 `ClearContent()` 重拉,覆盖层滑出的 0.45s 里正好露出"清空后正在加载"的空白歌手页。
+
+**修法**:
+
+1. `OpenArtistAsync` / `OpenQqArtistAsync` / `OpenAlbumAsync` / `OpenQqAlbumAsync` 的入口显式
+   `ShowNowPlaying = false`,不再依赖 ActivePage 变化(覆盖层是整窗级的,任何导航都要收);
+2. `ArtistViewModel.IsShowing(id)` / `IsShowingQq(mid)`、`AlbumViewModel.IsShowing(id)` /
+   `IsShowingQq(mid)` 判断"页面当前展示的就是这个目标";是则**只收覆盖层、直接 return**,不重拉。
+   "展示中"的判据是**目标身份匹配且名字已到位**——加载失败的空页返回 false,再点同一位仍能重试。
+
+**规则**:让覆盖层"跟着页面键变化自动收起"就一定漏同页导航。凡是"点一下会导航"的入口命令,
+收起动作要写在命令入口;同目标导航不要重拉(既省一次请求,也避免清空/滚动归零的闪烁)。
+`IsShowing` 这类判据不要只看身份字段:身份在加载开始时就被写入,必须加"内容真的到位"的门槛,
+否则失败页会变成点不动的死页。
+
+**探针**:`--detail-lifetime` 的 `VerifySameArtistNavigationClosesNowPlayingAsync` ——
+把 Artist 页恢复成 90 项、`ShowNowPlaying=true`,再执行一次同一位歌手的 `OpenArtistCommand`,
+断言覆盖层已收起且页面条目/名字没被清空(改前这两条都会失败)。
+
 **别把 `#if ANDROID` 当平台开关(核心库专属陷阱)**
 
 写 `MusicCacheService` 的缓存目录、`AppStateStore`、`CookieStore` 时踩到:

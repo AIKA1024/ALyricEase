@@ -77,6 +77,15 @@ public sealed partial class AlbumViewModel : NavigationDetailViewModelBase
         ? DateTimeOffset.FromUnixTimeMilliseconds(PublishTimeMs).ToLocalTime().ToString("yyyy-MM-dd")
         : "";
 
+    /// <summary>页面当前展示的就是这张专辑吗?名字到位才算"展示中"(加载失败的空页允许再点重试)。
+    /// 正在播放覆盖层里的"专辑"点回当前专辑时只收覆盖层,不重拉页面。</summary>
+    public bool IsShowing(long albumId)
+        => Name.Length > 0 && _albumId == albumId && _albumMid.Length == 0;
+
+    /// <summary>QQ 专辑页版本(按 album mid)。</summary>
+    public bool IsShowingQq(string albumMid)
+        => Name.Length > 0 && _albumMid == albumMid;
+
     public ObservableCollection<SongItemViewModel> Songs { get; } = new();
 
     /// <summary>进入专辑页时调用:先清掉上一位(上一张专辑)的内容,再拉专辑信息 + 全量曲目。

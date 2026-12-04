@@ -78,6 +78,16 @@ public sealed partial class ArtistViewModel : NavigationDetailViewModelBase
             ? $"https://music.163.com/#/artist?id={_artistId}"
             : null;
 
+    /// <summary>页面当前展示的就是这位歌手吗?<para>名字到位才算"展示中":加载失败的空页返回 false,
+    /// 再点同一位还能重试。正在播放覆盖层里的"表演者"点回同一位歌手时,宿主据此只收覆盖层、
+    /// 不重拉页面(重拉会 ClearContent → 覆盖层滑出的 0.45s 里正好露出空白页)。</para></summary>
+    public bool IsShowing(long artistId)
+        => Name.Length > 0 && _artistId == artistId && _singerMid.Length == 0;
+
+    /// <summary>QQ 歌手页版本(按 singer mid)。</summary>
+    public bool IsShowingQq(string singerMid)
+        => Name.Length > 0 && _singerMid == singerMid;
+
     /// <summary>热门歌曲首次拉取中(视图据此保留网格满列高度并显示加载动画,避免容器塌陷后跳高)。</summary>
     [ObservableProperty] private bool _isLoadingSongs;
 

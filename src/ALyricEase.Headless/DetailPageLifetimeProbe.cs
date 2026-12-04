@@ -86,7 +86,21 @@ internal static class DetailPageLifetimeProbe
         AssertCollected(weak, "歌手页歌曲行");
         await vm.RestoreNavigationSnapshotAsync(captured);
         Assert(vm.RetainedItemCount == 90, "歌手页返回恢复失败");
+        await VerifySameArtistNavigationClosesNowPlayingAsync(vm);
         vm.ReleaseCurrentPageData();
+    }
+
+    /// <summary>正在播放覆盖层里"表演者"点回当前歌手:必须收起覆盖层,且不能把已加载的歌手页重拉。
+    /// 覆盖层只在 ActivePage 变化时自动收起,同页导航不变化 —— 这正是"点了没反应"的现场。</summary>
+    private static async Task VerifySameArtistNavigationClosesNowPlayingAsync(ArtistViewModel vm)
+    {
+        var main = ServiceLocator.Get<MainViewModel>();
+        main.ActivePage = "Artist";
+        main.ShowNowPlaying = true;
+        await main.OpenArtistCommand.ExecuteAsync(9101);
+        Assert(!main.ShowNowPlaying, "同页点当前歌手没有收起正在播放覆盖层");
+        Assert(vm.Name == "歌手生命周期" && vm.RetainedItemCount == 90,
+            "同页点当前歌手把已加载的歌手页清空重拉了");
     }
 
     private static async Task VerifyAlbumAsync(
@@ -196,6 +210,9 @@ internal static class DetailPageLifetimeProbe
         var cache = ServiceLocator.Get<MusicCacheService>();
         var vm = ServiceLocator.Get<ArtistSongsPageViewModel>();
         var main = ServiceLocator.Get<MainViewModel>();
+        // 前面的用例会切页(同页导航用例要停在歌手页才能复现),先清掉历史项:
+        // 本用例只验证自己这条前进/返回链,末尾要断言"回到起点且历史为空"。
+        while (main.CanGoBack) main.GoBackCommand.Execute(null);
         var initialPage = main.ActivePage;
         var tracks = CreateSongs(75)
             .Select(song => new NavigationPageCacheTrack(song, true))

@@ -1334,7 +1334,8 @@ public sealed class MusicCacheService
         Id = song.Id,
         Source = (MusicSource)song.Source,
         Mid = song.Mid,
-        Name = song.Name,
+        // 老缓存里可能存着 null(上游个别条目 name 就是 null,DTO 默认值挡不住 JSON null)
+        Name = song.Name ?? "",
         Artist = song.Artist,
         Album = song.Album,
         CoverUrl = song.CoverUrl,

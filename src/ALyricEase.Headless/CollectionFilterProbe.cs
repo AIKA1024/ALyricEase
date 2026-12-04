@@ -57,6 +57,19 @@ public static class CollectionFilterProbe
         Assert(!state.IsActive && state.SelectedSortIndex == 0 && state.SearchText.Length == 0,
             "重置没有恢复原始状态");
         AssertSequence(state.ApplyToTracks(rows).Select(row => row.Name), "Zulu", "Alpha", "Beta");
+
+        // 上游个别条目 name 为 null(实测"我喜欢的音乐"缓存里有:Id=2674433476, name/artist/album 全空)。
+        // 旧实现 value.Contains 会在输入第一个字时抛 NRE,Avalonia 把异常消息显示在输入框下方
+        // (用户看到"未将对象引用设置到对象的实例")。
+        var withNullName = rows.Append(Row(4, null!, "Delta", "Record D")).ToList();
+        state.SearchText = "delta";
+        var nullNameMatch = state.ApplyToTracks(withNullName);
+        Assert(nullNameMatch.Count == 1 && nullNameMatch[0].Artist == "Delta",
+            "空歌名曲目没有按表演者命中(或在筛选时抛了 NRE)");
+        state.SearchText = null!;
+        Assert(state.ApplyToTracks(withNullName).Count == 4,
+            "空查询串(文本框回收写成 null)没有返回全部曲目");
+        state.Reset();
     }
 
     private static void VerifyAlbumProjection()

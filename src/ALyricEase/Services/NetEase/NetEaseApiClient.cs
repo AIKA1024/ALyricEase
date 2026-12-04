@@ -2145,7 +2145,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
     private static Song MapLegacySong(LegacySearchSong s) => new()
     {
         Id = s.Id,
-        Name = s.Name,
+        Name = s.Name ?? "",
         Artist = s.Artists is { Count: > 0 } ? string.Join("/", s.Artists.Select(a => a.Name)) : "",
         Album = s.Album?.Name ?? "",
         // 发行日期在 album.publishTime(毫秒)。关注歌手新歌按它筛时间窗口,
@@ -2169,7 +2169,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
     {
         AvailableQualityLevels = SongQualityMetadata.NetEase(s.StandardQuality, s.HighQuality, s.LosslessQuality, s.HiResQuality),
         Id = s.Id,
-        Name = s.Name,
+        Name = s.Name ?? "",
         Artist = s.Artists is { Count: > 0 } ? string.Join("/", s.Artists.Select(a => a.Name)) : "",
         Album = s.Album?.Name ?? "",
         Subtitle = s.Aliases is { Count: > 0 } ? string.Join(" / ", s.Aliases) : "",
@@ -2194,7 +2194,7 @@ public sealed partial class NetEaseApiClient : IMusicApi, IUserMusicApi
         {
             AvailableQualityLevels = SongQualityMetadata.NetEase(s.StandardQuality, s.HighQuality, s.LosslessQuality, s.HiResQuality),
             Id = s.Id,
-            Name = s.Name,
+            Name = s.Name ?? "",
             Artist = artists is null ? "" : string.Join("/", artists.Select(a => a.Name)),
             Album = album?.Name ?? "",
             CoverUrl = album?.PicUrl ?? "",

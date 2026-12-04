@@ -2639,3 +2639,31 @@ A/B 做法:临时注释掉 `HeadlessApp.axaml` 里的 `FluentComboBox` StyleIncl
 未护栏 `ContextRequested=1 Click=1`,加护栏 `Click=0`。
 写这类探针要注意:**`Dispatcher.UIThread.RunJobs()` 泵不到 `DispatcherTimer`**,按住期间必须
 `await Task.Delay(...)` 把主循环让开,否则 Holding 永远不发(第一次跑就踩到,`timerFired=False`)。
+
+## 筛选框一输入就显示"未将对象引用设置到对象的实例"(2026-12-04)
+
+**症状**:歌单页展开排序/筛选,往"筛选"里输入第一个字,输入框下方立刻出现红字
+`未将对象引用设置到对象的实例`(用户口语"引用未实例对象"),列表不筛选。
+
+**根因**:`TextBox.Text` 双向绑定 → `SearchText` setter → `FilterChanged` → `ApplyToTracks`
+是**同步**跑在绑定写回里的。其中 `Contains` 直接调 `value.Contains(query)`,而网易云个别条目的
+`name` 上游就是 `null`(实测用户"我喜欢的音乐"缓存 `p-0-*.tracks` 里 Id=2674433476,
+Name/Artist/Album 全空,ArtistNames 是 `[null]`)。`Song.Name` 声明成不可空也挡不住
+JSON `null`(DTO 默认值同样挡不住)。异常沿绑定写回抛回 TextBox,Avalonia 用
+`DataValidationErrors` 把 `ex.Message` 显示在输入框下方 —— 所以看起来像"输入内容就报错"。
+
+**修法**:
+
+1. `CollectionSortAndFilterViewModel.Contains(string? value, …)` 先判 `IsNullOrEmpty`;
+   查询串统一走 `Query => SearchText?.Trim() ?? ""`(文本框清空/回收时可能写 null,
+   `SearchText.Trim()` 自己也会 NRE)。
+2. 边界归一:网易云三处 `Song` 映射(`MapLegacySong`/`MapSearchSong`/`MapDetailSong`)与
+   `MusicCacheService.ToSong` 都改 `Name = s.Name ?? ""`,不让 null 再进模型(旧缓存里已经有的
+   也在这里被抹平)。
+
+**规则**:双向绑定的 setter 里**不要做可能因为脏数据抛异常的活**(它会把异常直接糊在控件下方);
+"属性声明不可空" ≠ 运行时一定非空 —— JSON、旧缓存、上游缺字段都能塞 null。
+排查这类"输入就报错",先去看**当前页面的缓存/原始数据**里有没有空字段,别盯 UI 代码。
+
+**探针**:`--collection-filter` 的 `VerifyTrackProjection` 增加两条:带 null 歌名的行
+(按表演者仍能命中,不再抛 NRE)与 `SearchText = null`(退化为不过滤)。

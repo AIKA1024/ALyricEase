@@ -109,7 +109,7 @@ public sealed partial class CollectionSortAndFilterViewModel : ViewModelBase
 
     public IReadOnlyList<SongItemViewModel> ApplyToTracks(IEnumerable<SongItemViewModel> source)
     {
-        var query = SearchText.Trim();
+        var query = Query;
         var filtered = query.Length == 0
             ? source
             : source.Where(item =>
@@ -139,7 +139,7 @@ public sealed partial class CollectionSortAndFilterViewModel : ViewModelBase
 
     public IReadOnlyList<AlbumCardViewModel> ApplyToAlbums(IEnumerable<AlbumCardViewModel> source)
     {
-        var query = SearchText.Trim();
+        var query = Query;
         var filtered = query.Length == 0
             ? source
             : source.Where(item => Contains(item.Title, query));
@@ -162,6 +162,14 @@ public sealed partial class CollectionSortAndFilterViewModel : ViewModelBase
         FilterChanged?.Invoke();
     }
 
-    private static bool Contains(string value, string query) =>
-        value.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+    /// <summary>当前查询串(去首尾空白)。<para>⚠ 别写成 <c>SearchText.Trim()</c>:文本框清空/回收时
+    /// 可能把 null 写进属性(声明为不可空也拦不住绑定),折叠后任何一次筛选都会在 Trim 上抛 NRE。</para></summary>
+    private string Query => SearchText?.Trim() ?? "";
+
+    /// <summary>大小写不敏感包含。<para>⚠ 曲目名可能为 null:网易云个别条目上游就给 <c>"name": null</c>
+    /// (实测"我喜欢的音乐"缓存里就有),直接 <c>value.Contains</c> 会在输入第一个字时抛
+    /// NullReferenceException,Avalonia 会把它显示成输入框下方的"未将对象引用设置到对象的实例"。</para></summary>
+    private static bool Contains(string? value, string query) =>
+        !string.IsNullOrEmpty(value)
+        && value.Contains(query, StringComparison.CurrentCultureIgnoreCase);
 }

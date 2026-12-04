@@ -84,6 +84,14 @@
    handshake timeout),失败后草稿可能已经建好 —— 用
    `GET /repos/AIKA1024/ALyricEase/releases?per_page=5` 找到 draft id 续传,别重复建。
 
+   ⚠ **先分清是"连不上"还是"推不动"**(2026-12-04 实测)。DNS 被污染时 `github.com` 会解析成
+   `57.155.223.240` / `205.251.194.8` 这类非 GitHub 地址,`git push` 直接
+   `Failed to connect ... after 21009 ms`——和上面的"上行被掐"是两回事,不需要走 Git Data API。
+   排查顺序:① `curl --noproxy '*' --resolve api.github.com:443:20.205.243.168 https://api.github.com/zen`
+   看直连能不能通;② 代理要**按域名分别验证**:同一天 `3031` 对 `api.github.com` 是 200、
+   对 `github.com` 是 `000`,而 `7890` 对两者都通——只测一个域名会把可用端口误判成坏端口。
+   确认是 DNS 污染就 `git -c http.proxy=http://127.0.0.1:7890 ... push`(真实 IP 见上面的 DoH 段)。
+
    ⚠ **`git push` 与上面是两条独立通道**(2026-11-01 实测,一次完整的失败排查)。
    当晚 github.com 的 receive-pack **请求体 ≥1KB 就被重置**:空提交推得上去,
    加一个 1KB 文件必失败 —— `curl 52 Empty reply from server`(偶发 `curl 55 Send failure:

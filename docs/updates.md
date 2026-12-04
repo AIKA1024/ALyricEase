@@ -51,9 +51,14 @@
 2. 打 Velopack 包(**版本号 = release tag**,更新说明按 tag 匹配就是靠这个):
    ```powershell
    vpk pack -u ALyricEase -v 0.11.0 -p artifacts/vpk-publish `
-       --packTitle LyricEase --mainExe ALyricEase.Windows.exe `
+       --packTitle ALyricEase --mainExe ALyricEase.Windows.exe `
        --icon src/ALyricEase/Assets/app.ico
    ```
+   ⚠ **`--packTitle` 从 0.0.27 起是 `ALyricEase`**(2026-12-04 决定统一命名)。它会被写进
+   `sq.version` 的 `title`/`description`,并决定开始菜单快捷方式名与安装根目录下的启动桩名
+   (`<packTitle>.exe`)。0.0.26 及以前是 `LyricEase`(沿用原版 UWP 应用名),
+   所以老安装根目录里是 `LyricEase.exe`;改名后 Velopack 会建 `ALyricEase.exe` + 新快捷方式,
+   **旧快捷方式/旧桩可能残留**(不影响启动,手动删即可)。`-u`(packId)保持不变,更新链不断。
    ⚠ **`--mainExe` 不能省**:主程序 exe 名是 `ALyricEase.Windows.exe`，与 `-u ALyricEase` 不一致，
    不传就报 `FTL Could not find main application executable`(vpk 只按 packId 猜 exe 名)。
    产出在 `Releases/`:`*-full.nupkg` + `*-delta.nupkg`(有上一版时)+ `Setup.exe`。
@@ -63,7 +68,7 @@
    按 `releases/tags/{version}` 拉更新说明,`vpk` 也按这个规则找资产):
    ```powershell
    vpk publish github --repoUrl https://github.com/AIKA1024/ALyricEase `
-       --token <gh-token> --releaseName "LyricEase {版本}" --tag {版本}
+       --token <gh-token> --releaseName "ALyricEase {版本}" --tag {版本}
    ```
    或手动建 release:上传 `Releases/` 下的 `*.nupkg`(full + delta **都要传**,
    少了 delta 就退化成全量更新)与 `Setup.exe`,body 写更新说明。

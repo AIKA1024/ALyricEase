@@ -2667,3 +2667,33 @@ JSON `null`(DTO 默认值同样挡不住)。异常沿绑定写回抛回 TextBox,
 
 **探针**:`--collection-filter` 的 `VerifyTrackProjection` 增加两条:带 null 歌名的行
 (按表演者仍能命中,不再抛 NRE)与 `SearchText = null`(退化为不过滤)。
+
+## 2026-12-04 升 Avalonia 12.2.0 → 12.2.1
+
+**改了什么**:四个工程全家桶 `12.2.1`(core / Windows / Android / Headless:核心包、Fluent2、Inter、
+Desktop、Android、Headless、Skia);`Xaml.Behaviors.Avalonia` 12.1.5 → **12.2.0**(它依赖
+`Avalonia >= 12.2.0`,兼容 12.2.1)。`Avalonia.Controls.WebView` 仍是 **12.1.2**(该包最新就是 12.1.2)。
+
+**12.2.1 是纯修复版,无 breaking changes**。其中与 Fluent2 相关的四条:
+TabItem pill 按 `TabStripPlacement` 定位、SplitView 从 Inline/Overlay 关闭后在 compact 模式重新显示、
+DrawerPage 分栏抽屉关闭时保留 bar、NavigationPage 模态页给不透明背景。本项目**没用这四个控件**
+(`search-tabs` 是个 ListBox,不是 TabControl)⇒ 没有行为影响。
+另有 `IInputRoot.RootElement` 改成可空;grep 确认代码里的 `RootElement` 全是 `JsonElement`,不涉及。
+
+**验证(全部用现成探针,和 12.2.0 逐项对照)**
+- 编译:core / Windows / Headless / Android Debug 全 0 错误,无新增 AVLN。
+- `--scrollbar` PASS(19/19 资源可解析,粗细/展开/隐藏全部不变);`--pagereserve` / `--pagescroll` PASS。
+- `--accountview`:设置页截图与 12.2.0 版**逐字节相同**(900×760,684000 像素 0 差异);
+  `[geom:expander] 左差=0 右差=0`、`画刷=#0f000000`(浅)/`#19000000`(暗) 与升级前一致。
+  注:该探针会遍历**所有** setting-card,其中有的卡片本来就报 `找不到 SwitchAreaBorder`
+  或 `距卡片=38px` —— 这是历史行为(截图零差异已证明),别当成回归。
+- `--combobox`:`aligned=True vOffset=-111.0`、surface `202x190`、item `190x32`,Reveal/阴影
+  动画时序不变 ⇒ 自定义弹层实现仍完好。
+- `--menustyle`:菜单截图与 12.2.0 版逐像素相同(260×130)。
+- `--realwin`:`shellBounds=1200x672`、`overlayBounds=1200x720`,同前。
+- 发布形态:NativeAOT win-x64 39.32 MB,trim 警告仍是旧的那批(IL3000 ×3 + Serilog IL2072),
+  无新增;AOT 产物上 `--selftest` 真实网络链路全通(搜索/播放地址/歌词/歌单/推荐)、`--selftest-taskbar` rc=0。
+
+**注意**:AOT 发布那条 shell 流水线会显示 `Status: failed`,但产物是完整的
+(`ILC` 结束、`-> artifacts\aot-win-x64-verify\` 都打印了)。判成败看 exe 时间戳 + 跑一次
+`--selftest`,别信这个退出码。

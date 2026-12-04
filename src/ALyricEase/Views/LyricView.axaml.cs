@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -45,6 +46,17 @@ public partial class LyricView : UserControl
     /// `-1` = 无事可做。重新可见时由 <see cref="OnVisibilityChainChanged"/> 补做一次。
     /// </summary>
     private int _pendingRecenterIndex = -1;
+
+    /// <summary>
+    /// 歌词集合被整体替换(切歌)后,待把列表拉回开头。见 <see cref="RequestScrollToStart"/>。
+    /// </summary>
+    private bool _scrollToStartPending;
+
+    /// <summary>当前绑定的歌词 VM(用于订阅 <see cref="LyricViewModel.Lines"/> 的替换)。</summary>
+    private INotifyPropertyChanged? _lyricSourceNotify;
+
+    /// <summary>是否在可视树上(离树期间不订阅 VM,见 <see cref="OnDataContextChanged"/>)。</summary>
+    private bool _inVisualTree;
 
     /// <summary>
     /// 详情页是不是被**平移出窗外**(收起状态)。
@@ -147,13 +159,104 @@ public partial class LyricView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _inVisualTree = true;
         SubscribeVisibilityChain();
+        BindLyricSource();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _inVisualTree = false;
         UnsubscribeVisibilityChain();
+        UnbindLyricSource();
         base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        // 只在树上时订阅:歌词 VM 是长命单例,离树后还挂着它的 PropertyChanged
+        // 就是"VM 引着已回收的视图"那条真泄漏。
+        if (_inVisualTree) BindLyricSource();
+        else UnbindLyricSource();
+    }
+
+    // ── 切歌:歌词集合整体替换 ⇒ 列表必须自己回到开头(2026-12-04)─────────────
+    //
+    // 症状:上一首播到末尾(滚到底)→ 自动/手动切下一首,歌词仍停在末尾,
+    // 要等新歌第一句开口才被拽回上面。
+    //
+    // 两个成因,各自都要堵:
+    // ① 列表没有"当前句"就没有人负责滚动 —— 新歌时间轴在第一句之前时
+    //    `LyricViewModel.CurrentIndex` = -1,而滚动只由 SelectionChanged 驱动 ⇒
+    //    ItemsSource 换了、`Offset` 却还留在上一首的末尾,谁也发现不了。
+    // ② 上一首的进度采样会在切歌瞬间漏进新歌词:后端 200ms 一拍轮询,`PrepareSongPlayback`
+    //    之后还会多报 1~2 拍旧值(≈上一首时长),`FindIndex` 于是落在**新文档最后一行**,
+    //    高亮 + 居中一起跳到末尾。这条已由 PlayerViewModel 的切歌窗口拦掉,
+    //    但视图这层仍要兜住:换集合就回开头,不依赖"有没有人会来拉我"。
+
+    /// <summary>订阅歌词 VM:`Lines` 被整体替换 = 换了一首歌(或歌词丢了)。</summary>
+    private void BindLyricSource()
+    {
+        var notify = DataContext as INotifyPropertyChanged;
+        if (ReferenceEquals(notify, _lyricSourceNotify)) return;
+        UnbindLyricSource();
+        _lyricSourceNotify = notify;
+        if (notify is not null) notify.PropertyChanged += OnLyricSourcePropertyChanged;
+    }
+
+    private void UnbindLyricSource()
+    {
+        if (_lyricSourceNotify is null) return;
+        _lyricSourceNotify.PropertyChanged -= OnLyricSourcePropertyChanged;
+        _lyricSourceNotify = null;
+    }
+
+    private void OnLyricSourcePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LyricViewModel.Lines))
+            RequestScrollToStart();
+    }
+
+    /// <summary>
+    /// 换歌后把列表拉回开头。不可见(页面收起/面板关闭)时只记账,由
+    /// <see cref="OnPageShown"/> 补做 —— 离屏时写 `Offset` 会被后续布局覆盖,也没人看得见。
+    /// </summary>
+    private void RequestScrollToStart()
+    {
+        _scrollAnimationVersion++;       // 掐断在途补间:它正往上一首的偏移上逐帧写
+        _lastUserScrollTimestamp = null; // 切歌不是"用户手动滚动",新歌要立刻恢复跟随
+        _pendingRecenterIndex = -1;      // 上一首攒下的定位请求作废
+        if (_blurSuspended) ResumeBlurFromUserScroll();
+        _scrollToStartPending = true;
+        Dispatcher.UIThread.Post(ApplyScrollToStart, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>把 <see cref="RequestScrollToStart"/> 攒下的请求落地;两拍:当帧 + 布局之后。
+    /// 第二拍是必要的:新集合的 `Extent` 在布局跑完之前还是旧值,第一拍可能被夹回去。</summary>
+    private void ApplyScrollToStart()
+    {
+        if (!_scrollToStartPending) return;
+        if (!IsEffectivelyPresentable()) return; // 收起着:留给 OnPageShown
+
+        ScrollToStartOnce();
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                // 只在真做成了才销账:这两拍之间页面又收起了,就留给 OnPageShown/可见性补做。
+                if (!_scrollToStartPending || !IsEffectivelyPresentable()) return;
+                _scrollToStartPending = false;
+                ScrollToStartOnce();
+            },
+            DispatcherPriority.Background);
+    }
+
+    /// <summary>直接写 `Offset`(而不是 ScrollIntoView):换集合的那一瞬间,虚拟化面板里
+    /// 还只有旧容器,`ScrollIntoView(0)` 既白跑一趟、又给上游锚点缺陷递机会(见 OnPageShown 注释)。</summary>
+    private void ScrollToStartOnce()
+    {
+        if (LyricList.FindDescendantOfType<ScrollViewer>() is not { } scroll) return;
+        if (scroll.Offset.Y > 0) scroll.Offset = scroll.Offset.WithY(0);
     }
 
     private void SubscribeVisibilityChain()
@@ -174,10 +277,11 @@ public partial class LyricView : UserControl
         _visibilityChain.Clear();
     }
 
-    /// <summary>重新变得可见时,把不可见期间攒下的定位请求补做一次。</summary>
+    /// <summary>重新变得可见时,把不可见期间攒下的请求补做一次(回开头 / 定位)。</summary>
     private void OnVisibilityChainChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != Visual.IsVisibleProperty) return;
+        if (_scrollToStartPending) ApplyScrollToStart();
         if (_pendingRecenterIndex < 0 || !IsEffectivelyPresentable()) return;
 
         var index = _pendingRecenterIndex;
@@ -355,6 +459,9 @@ public partial class LyricView : UserControl
         // 所以解封与补做都得在这里显式做。
         _pageParked = false;
         IsPageActive = true;
+
+        // 收起期间换过歌:先把列表拉回开头(见 RequestScrollToStart),再做下面的定位补做。
+        if (_scrollToStartPending) ApplyScrollToStart();
 
         // 不可见期间攒下的定位请求在这里补做一次。只有真攒过才补:
         // 健康路径上多叫一次 `ScrollIntoView` 本身就是在给上游那个锚点缺陷递机会。

@@ -77,6 +77,26 @@ public sealed partial class PlayerViewModel : ViewModelBase, IDisposable
     private PlaybackState _prevState;
     private int _advancing; // 正在 PlayAsync:抑制 PlayUrl 内部 Stop() 的瞬时 Idle 误判为歌曲播完
 
+    /// <summary>
+    /// 新歌已选定、还没收到它自己的第一拍进度:这期间后端回报的大幅进度仍属于**上一首**,
+    /// 一律丢掉(见 <see cref="OnPositionChanged"/>)。
+    ///
+    /// <para>
+    /// 实测危害(2026-12-04 用户报"切歌后详情页歌词停在末尾,要等新歌第一句才回拉"):
+    /// 平台后端 200ms 一拍轮询进度,最后一拍往往在 `PlayUrl` 之后才投递到 UI 线程 ——
+    /// 值是上一首的时长,而新歌词文档已经灌进列表,二分直接落在**新文档最后一行** ⇒
+    /// 高亮与居中一起跳到末尾;紧接着新歌从 0 开始,`CurrentIndex` = -1(第一句之前),
+    /// 没有任何选中项 ⇒ 没人再把列表拉回来。进度条同样会被甩到末尾。
+    /// </para>
+    /// <para>
+    /// ⚠ 不能只在"起播前一刻"关闸再开闸:迟到的那一拍是在起播**之后**才被投递的,
+    /// 届时闸已开。所以判据放在数值上 —— 新歌一定从 0 附近起步,明显超前的采样只可能来自上一首。
+    /// 由 <see cref="PrepareSongPlayback"/> 置位,第一拍可信采样(<see cref="BackwardNoiseMs"/> 以内)
+    /// 或用户主动 seek 时清零;起播失败的路径不会漏 —— 下一次 PrepareSongPlayback 会重新置位。
+    /// </para>
+    /// </summary>
+    private bool _awaitingNewTrackStart;
+
     // 播放中允许忽略的进度回退幅度。安卓 ExoPlayer 的位置是 ~250ms 一级的量化台阶,
     // 采样时偶尔会拿到比上一拍更小的值;这点回退只该影响秒数文本(来回跳),
     // 真正的回退(seek/循环重播)幅度远大于此,照常放行。
@@ -1379,6 +1399,7 @@ public sealed partial class PlayerViewModel : ViewModelBase, IDisposable
         Artist = song.Artist;
         _smtc.SetNowPlaying(song.Name, song.Artist, song.Album, song.CoverUrl);
         SongStarted?.Invoke();
+        _awaitingNewTrackStart = true; // 新音源起播前,后端还在回报上一首的进度(见字段注释)
         PositionMs = 0;
         ScrubPositionMs = 0; // 时间文本跟 ScrubPositionMs 走,切歌时一并清零(显示 00:00)
         DurationMs = 0;
@@ -1834,6 +1855,7 @@ public sealed partial class PlayerViewModel : ViewModelBase, IDisposable
 
         var upperBound = DurationMs > 0 ? DurationMs : long.MaxValue;
         var ms = Math.Clamp(positionMs, 0, upperBound);
+        _awaitingNewTrackStart = false; // 用户主动 seek:目标位置由这里说了算,别当成上一首的迟到采样
         PositionMs = ms;
         ScrubPositionMs = ms;
         _player.PositionMs = ms;
@@ -1878,6 +1900,14 @@ public sealed partial class PlayerViewModel : ViewModelBase, IDisposable
 
     private void OnPositionChanged(object? sender, long value)
     {
+        // 切歌窗口:这一拍还是上一首的进度(见 _awaitingNewTrackStart)。收下就会让歌词/进度条
+        // 跳到新文档末尾,而新歌从 0 开始时不会有人再把它拉回来。
+        if (_awaitingNewTrackStart)
+        {
+            if (value > BackwardNoiseMs) return; // 明显超前 ⇒ 上一首的迟到采样
+            _awaitingNewTrackStart = false;      // 新曲的第一拍
+        }
+
         // 有真实进度 = 这一首确实出声了:解除"失败不自动切歌"抑制,
         // 也顺手抹掉上一首迟到的错误回调留下的标记。
         if (value > 0) _playbackFailed = false;

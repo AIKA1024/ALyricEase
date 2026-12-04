@@ -2697,3 +2697,36 @@ DrawerPage 分栏抽屉关闭时保留 bar、NavigationPage 模态页给不透�
 **注意**:AOT 发布那条 shell 流水线会显示 `Status: failed`,但产物是完整的
 (`ILC` 结束、`-> artifacts\aot-win-x64-verify\` 都打印了)。判成败看 exe 时间戳 + 跑一次
 `--selftest`,别信这个退出码。
+
+## 2026-12-04 切歌后歌词停在末尾:迟到的那一拍进度
+
+**症状**(用户报):详情页歌词播到末尾 → 自动/手动切下一首,歌词**还是停在末尾**,
+要等新歌第一句开口才被拽回上面。
+
+**成因**(两条,叠在一起才像"卡住"):
+
+1. **没人负责滚动**。居中滚动只由 `SelectionChanged` 驱动(`LyricView.OnSelectionChanged`)。
+   新歌时间轴在第一句之前时 `CurrentIndex` = **-1** ⇒ 没有选中项 ⇒ 一条滚动请求都不会发;
+   而 `ItemsSource` 整体换掉了、`ScrollViewer.Offset` 仍停在上一首的末尾,于是画面就钉在那里。
+2. **上一首的最后一拍进度迟到**。平台后端 200ms 轮询一次位置,最后一拍的 `PositionChanged`
+   往往在 `PlayUrl` **之后**才投递到 UI 线程,值是上一首的时长;此时新歌词文档已经灌进列表,
+   `FindIndex` 二分直接落在**新文档最后一行** ⇒ 高亮 + 居中一起跳到末尾。紧接着新歌从 0 开始,
+   `CurrentIndex` 又回到 -1 ⇒ 没有人再把它拉回来(正好接上第 1 条)。
+
+**修法**:
+
+- `PlayerViewModel`:`PrepareSongPlayback` 置 `_awaitingNewTrackStart`,这期间**按数值**丢弃
+  超前采样(`value > BackwardNoiseMs`),第一拍可信采样进来才清零;`SeekTo` 也清零(用户意图优先)。
+  ⚠ **不能只在"起播前关闸、起播后开闸"**:迟到那一拍是在起播**之后**才投递的,闸早就开了。
+  判据必须落在数值上 —— 新歌一定从 0 附近起步。
+- `LyricView`:订阅歌词 VM 的 `Lines`,`Lines` 被整体替换(= 换歌/歌词丢了)就主动
+  `ScrollToStart`(`Offset` 直接写 0,不走 `ScrollIntoView`),当帧 + 布局后各一拍;
+  页面收起时只记账,`OnPageShown` 补做。切歌不算"用户手动滚动":顺带清掉 4 秒抑制标记。
+
+**探针** `--lyricreset`(headless):① 上一首滚到末尾 → 切下一首,断言 `Offset≈0` 且 `选中=-1`;
+② 走真实本地文件起播链路(`PrepareSongPlayback` 置位),先 `RaisePosition(240_000)`(上一首的迟到拍)
+再 `RaisePosition(1200)`,断言前者被丢弃(选中仍 -1、Offset 仍 0)、后者生效(选中 0)。
+把第 2 条修法临时关掉跑,复现得一模一样:**选中 79 / Offset 5232**。
+
+**顺带**:这条迟到采样还会把进度条甩到末尾(`OnPositionChanged` 里 `PositionMs`/`ScrubPositionMs`
+一并被写),同一个闸一起挡掉了。

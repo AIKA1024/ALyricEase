@@ -927,6 +927,13 @@ public static class Program
             return;
         }
 
+        // 切歌后歌词回到开头回归：上一首滚到底 → 新歌第一句之前(CurrentIndex=-1)也要拉回顶部。
+        if (args.Length > 0 && args[0] == "--lyricreset")
+        {
+            Environment.ExitCode = LyricSwitchResetProbe.Run();
+            return;
+        }
+
         // 歌词手动滚动模糊渐隐/渐显回归：共享 BlurEffect 半径渐变 + blur-suspended 摘 Effect。
         if (args.Length > 0 && args[0] == "--lyrblur")
         {

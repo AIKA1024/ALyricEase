@@ -76,7 +76,8 @@ internal static class InAppAcrylicProbe
                         var tint = image.GetPixel(x - 40, y).Green;
                         if ((theme == ThemeVariant.Light) != (tint > 80))
                             throw new InvalidOperationException($"Acrylic tint at {x},{y} ({theme}): green={tint}");
-                        if (red is < 25 or > 180 || blue is < 25 or > 180 || edge >= red + blue - 20)
+                        // 纯红、纯蓝的通道差应只剩约一成半，同时仍能分辨两侧底色。
+                        if (red is < 24 or > 54 || blue is < 24 or > 54 || edge >= red + blue - 20)
                             throw new InvalidOperationException($"Acrylic at {x},{y} ({theme}, reverse={reverse}): red={red}, blue={blue}, edge={edge}");
                     }
                 }

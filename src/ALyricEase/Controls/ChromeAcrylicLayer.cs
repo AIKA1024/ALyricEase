@@ -11,7 +11,7 @@ public sealed class ChromeAcrylicLayer : ExperimentalAcrylicBorder
     {
         IsHitTestVisible = false;
         // 上层材质提供雾色和颗粒，下层 BackdropEffect 提供页面实色的模糊采样。
-        OpacityMask = new ImmutableSolidColorBrush(Colors.White, 0.65);
+        OpacityMask = new ImmutableSolidColorBrush(Colors.White, 0.84);
         ActualThemeVariantChanged += (_, _) => UpdateMaterial();
     }
 

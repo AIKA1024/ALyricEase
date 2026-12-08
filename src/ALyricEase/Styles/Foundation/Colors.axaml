@@ -77,7 +77,7 @@
                                          MaterialOpacity="{OnPlatform Default=0.2, Android=1}"
                                          FallbackColor="#F3F3F3" />
             <ExperimentalAcrylicMaterial x:Key="InAppAcrylicMaterial" BackgroundSource="None"
-                                         TintColor="{OnPlatform Default='#FFFFFF', Android='#E3E5E7'}"
+                                         TintColor="{OnPlatform Default='#E8E8E8', Android='#E3E5E7'}"
                                          TintOpacity="1" MaterialOpacity="1" FallbackColor="#F3F3F3" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
@@ -150,13 +150,13 @@
                                          MaterialOpacity="{OnPlatform Default=0.2, Android=1}"
                                          FallbackColor="#141516" />
             <ExperimentalAcrylicMaterial x:Key="InAppAcrylicMaterial" BackgroundSource="None"
-                                         TintColor="#000000" TintOpacity="1" MaterialOpacity="1"
+                                         TintColor="#202020" TintOpacity="1" MaterialOpacity="1"
                                          FallbackColor="#141516" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
     <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="Transparent" />
-    <BlurEffect x:Key="AcrylicBackdropBlur" Radius="18" />
+    <BlurEffect x:Key="AcrylicBackdropBlur" Radius="26" />
     <Color x:Key="LyricEaseRedColor">#EC4141</Color>
     <Color x:Key="LyricEaseRedHoverColor">#CF3131</Color>
     <Color x:Key="LyricEaseRedPressedColor">#B22222</Color>
